@@ -9,11 +9,12 @@
   if (!KB) return;
 
   var SESSION_GREET_KEY = 'iqra_qiro_greeted_v2';
-  var VOICE_PREF_KEY = 'iqra_qiro_voice_auto_v1';
+  var VOICE_PREF_KEY = 'iqra_qiro_voice_auto_v2';
 
   var qState = {
     open: false,
     mode: 'guide', // 'guide' | 'exam'
+    buffering: false,
     speaking: false,
     loading: false,
     pose: 'idle',
@@ -50,18 +51,34 @@
     return preferred || idVoices[0];
   }
 
+  function getAudioPlayer() {
+    var player = el('qiro-audio-player') || qState.audioEl;
+    if (!player) {
+      player = document.createElement('audio');
+      player.id = 'qiro-audio-player';
+      player.preload = 'auto';
+      player.setAttribute('playsinline', '');
+      player.style.display = 'none';
+      if (document.body) document.body.appendChild(player);
+    }
+    qState.audioEl = player;
+    return player;
+  }
+
   function stopSpeech() {
     qState.speechSession++;
+    qState.buffering = false;
     qState.speaking = false;
     qState.autoplayBlocked = false;
-    if (qState.audioEl) {
+    var player = el('qiro-audio-player') || qState.audioEl;
+    if (player) {
       try {
-        qState.audioEl.onended = null;
-        qState.audioEl.onerror = null;
-        qState.audioEl.pause();
-        qState.audioEl.currentTime = 0;
+        player.onplaying = null;
+        player.onended = null;
+        player.onerror = null;
+        player.pause();
+        player.currentTime = 0;
       } catch (e) {}
-      qState.audioEl = null;
     }
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
@@ -72,6 +89,7 @@
   function speakNaturalFallback(text, onDone) {
     var mySess = qState.speechSession;
     if (!text || !window.speechSynthesis) {
+      qState.buffering = false;
       qState.speaking = false;
       syncAvatarVisual();
       if (onDone) onDone();
@@ -84,6 +102,7 @@
       .filter(Boolean);
     if (!chunks.length) chunks = [text];
 
+    qState.buffering = false;
     qState.speaking = true;
     qState.pose = 'speak';
     syncAvatarVisual();
@@ -116,13 +135,15 @@
         syncAvatarVisual();
       };
       try {
+        try { window.speechSynthesis.resume(); } catch (err) {}
         window.speechSynthesis.speak(utt);
       } catch (e) {
         qState.speaking = false;
         syncAvatarVisual();
       }
     }
-    speakNext();
+    // Jeda singkat agar Chromium tidak membatalkan utterance tepat setelah cancel()
+    setTimeout(speakNext, 60);
   }
 
   function playNaturalAudio(audioUrl, fallbackText, onDone) {
@@ -134,37 +155,61 @@
       return;
     }
 
-    var audio = new Audio(audioUrl);
-    qState.audioEl = audio;
-    qState.speaking = true;
+    var player = getAudioPlayer();
+    var resolvedUrl = audioUrl;
+    try {
+      resolvedUrl = new URL(audioUrl, document.baseURI).href;
+    } catch (e) {}
+
+    player.muted = false;
+    player.volume = 1.0;
+    if (player.src !== resolvedUrl) {
+      player.src = resolvedUrl;
+    } else {
+      try { player.currentTime = 0; } catch (e) {}
+    }
+
+    qState.buffering = true;
+    qState.speaking = false;
     qState.pose = 'speak';
     qState.autoplayBlocked = false;
     syncAvatarVisual();
 
-    audio.onended = function () {
+    player.onplaying = function () {
       if (mySess !== qState.speechSession) return;
+      qState.buffering = false;
+      qState.speaking = true;
+      qState.pose = 'speak';
+      qState.autoplayBlocked = false;
+      syncAvatarVisual();
+    };
+
+    player.onended = function () {
+      if (mySess !== qState.speechSession) return;
+      qState.buffering = false;
       qState.speaking = false;
       qState.pose = 'present';
-      qState.audioEl = null;
       syncAvatarVisual();
       if (onDone) onDone();
     };
 
-    audio.onerror = function () {
+    player.onerror = function () {
       if (mySess !== qState.speechSession) return;
-      qState.audioEl = null;
+      qState.buffering = false;
+      qState.speaking = false;
       // Fallback ke speechSynthesis hanya jika file audio gagal dimuat
       speakNaturalFallback(fallbackText, onDone);
     };
 
     try {
-      var p = audio.play();
+      var p = player.play();
       if (p && typeof p.catch === 'function') {
         p.catch(function (err) {
           if (mySess !== qState.speechSession) return;
+          qState.buffering = false;
           qState.speaking = false;
           qState.pose = 'wave';
-          qState.audioEl = null;
+          if (err && err.name === 'AbortError') return;
           // Jika browser memblokir autoplay (misal auto-appear tanpa klik), tampilkan tombol klik agar tetap suara manusia
           if (err && (err.name === 'NotAllowedError' || /user didn't interact|not allowed/i.test(String(err.message || '')))) {
             qState.autoplayBlocked = true;
@@ -175,7 +220,8 @@
         });
       }
     } catch (e) {
-      qState.audioEl = null;
+      qState.buffering = false;
+      qState.speaking = false;
       speakNaturalFallback(fallbackText, onDone);
     }
   }
@@ -226,6 +272,8 @@
       btnSpeak.classList.toggle('qiro-pulse-hint', qState.autoplayBlocked);
       if (qState.speaking) {
         btnSpeak.innerHTML = '<span aria-hidden="true">&#9632;</span> Hentikan Suara';
+      } else if (qState.buffering) {
+        btnSpeak.innerHTML = '<span aria-hidden="true">&#128266;</span> Memuat Suara Qiro...';
       } else if (qState.autoplayBlocked) {
         btnSpeak.innerHTML = '<span aria-hidden="true">&#128266;</span> Klik untuk Dengarkan Suara Qiro';
       } else if (qState.mode === 'exam') {
@@ -315,43 +363,34 @@
 
     var topic = KB.topics.find(function (t) { return t.id === topicId; }) || null;
     qState.selectedId = topic ? topic.id : null;
-    qState.loading = true;
-    qState.pose = 'loading';
-    syncAvatarVisual();
+    qState.loading = false;
+    qState.pose = topic ? (topic.pose || 'present') : 'wave';
 
     var ansCard = el('qiro-answer-card');
     var followBox = el('qiro-followup-box');
-    if (ansCard) {
-      ansCard.innerHTML = '<div class="qiro-loading-dots"><span></span><span></span><span></span> Mempersiapkan penjelasan Qiro...</div>';
-    }
-    if (followBox) followBox.classList.add('hidden');
+    var resolved = resolveAnswer(topic);
+    qState.currentSpeech = resolved.speech;
+    qState.currentAudio = resolved.audio;
 
     document.querySelectorAll('[data-qiro-topic]').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-qiro-topic') === (topic ? topic.id : ''));
     });
 
-    setTimeout(function () {
-      qState.loading = false;
-      qState.pose = topic ? (topic.pose || 'present') : 'wave';
-      var resolved = resolveAnswer(topic);
-      qState.currentSpeech = resolved.speech;
-      qState.currentAudio = resolved.audio;
+    if (ansCard) {
+      ansCard.innerHTML =
+        '<div class="qiro-msg-badge">' + escHtml(topic ? topic.q : 'Salam Perkenalan ' + KB.name) + '</div>' +
+        '<p class="qiro-msg-text">' + escHtml(resolved.text) + '</p>';
+    }
+    if (followBox) {
+      followBox.classList.remove('hidden');
+      followBox.innerHTML = '<strong>' + escHtml(KB.followUpPrompt) + '</strong>';
+    }
+    syncAvatarVisual();
 
-      if (ansCard) {
-        ansCard.innerHTML =
-          '<div class="qiro-msg-badge">' + escHtml(topic ? topic.q : 'Salam Perkenalan ' + KB.name) + '</div>' +
-          '<p class="qiro-msg-text">' + escHtml(resolved.text) + '</p>';
-      }
-      if (followBox) {
-        followBox.classList.remove('hidden');
-        followBox.innerHTML = '<strong>' + escHtml(KB.followUpPrompt) + '</strong>';
-      }
-      syncAvatarVisual();
-
-      if (autoPlayVoice && qState.autoVoice) {
-        playNaturalAudio(resolved.audio, resolved.speech);
-      }
-    }, 200);
+    // Putar audio secara sinkron di dalam event klik agar tidak diblokir kebijakan autoplay browser
+    if (autoPlayVoice && qState.autoVoice) {
+      playNaturalAudio(resolved.audio, resolved.speech);
+    }
   }
 
   function togglePanel(forceOpen, opts) {
@@ -491,6 +530,14 @@
       '</div>';
 
     document.body.appendChild(wrap);
+
+    // Preload audio sambutan di latar agar langsung siap bunyi saat Qiro diklik
+    try {
+      var prePlayer = getAudioPlayer();
+      if (!prePlayer.src && KB.welcomeAudio) {
+        prePlayer.src = new URL(KB.welcomeAudio, document.baseURI).href;
+      }
+    } catch (e) {}
 
     if (window.speechSynthesis && window.speechSynthesis.onvoiceschanged !== undefined) {
       window.speechSynthesis.onvoiceschanged = function () {};

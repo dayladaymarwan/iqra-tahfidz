@@ -4421,7 +4421,9 @@
 
     // Point 15: PWA Install Button (HP & Desktop) + Service Worker
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        try { reg.update(); } catch (e) {}
+      }).catch(function () {});
     }
     var deferredPwaPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {

@@ -1,14 +1,14 @@
-const CACHE_NAME = 'iqra-static-v6';
+const CACHE_NAME = 'iqra-static-v8';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './css/style.css',
-  './js/config.js',
-  './js/quran-data.js',
-  './js/api.js',
-  './js/assistant-kb.js',
-  './js/assistant.js',
-  './js/app.js',
+  './css/style.css?v=2.3.3',
+  './js/config.js?v=2.3.3',
+  './js/quran-data.js?v=2.3.3',
+  './js/api.js?v=2.3.3',
+  './js/assistant-kb.js?v=2.3.3',
+  './js/assistant.js?v=2.3.3',
+  './js/app.js?v=2.3.3',
   './manifest.webmanifest',
   './assets/icons/favicon-32.png',
   './assets/icons/icon-192.png',
@@ -34,9 +34,35 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = req.url || '';
-  if (url.indexOf('script.google.com') !== -1 || url.indexOf('script.googleusercontent.com') !== -1 || url.indexOf('.mp3') !== -1 || req.headers.get('range')) {
+  if (
+    url.indexOf('script.google.com') !== -1 ||
+    url.indexOf('script.googleusercontent.com') !== -1 ||
+    req.destination === 'audio' ||
+    req.destination === 'video' ||
+    url.indexOf('/assets/audio/') !== -1 ||
+    url.indexOf('.mp3') !== -1 ||
+    req.headers.get('range')
+  ) {
     return;
   }
+
+  // Network-First untuk HTML, JS, dan CSS agar update di Vercel/GitHub langsung aktif tanpa cache lama
+  const isCodeOrDoc = req.mode === 'navigate' || /\.(html|js|css)(\?|$)/i.test(url);
+  if (isCodeOrDoc) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const netFetch = fetch(req)
