@@ -1,4 +1,4 @@
-const CACHE_NAME = 'iqra-static-v3';
+const CACHE_NAME = 'iqra-static-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -6,8 +6,14 @@ const STATIC_ASSETS = [
   './js/config.js',
   './js/quran-data.js',
   './js/api.js',
+  './js/assistant-kb.js',
+  './js/assistant.js',
   './js/app.js',
-  './manifest.webmanifest'
+  './manifest.webmanifest',
+  './assets/icons/favicon-32.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/avatars/qiro-avatar.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -28,7 +34,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = req.url || '';
-  if (url.indexOf('script.google.com') !== -1 || url.indexOf('script.googleusercontent.com') !== -1) {
+  if (url.indexOf('script.google.com') !== -1 || url.indexOf('script.googleusercontent.com') !== -1 || url.indexOf('.mp3') !== -1 || req.headers.get('range')) {
     return;
   }
   event.respondWith(

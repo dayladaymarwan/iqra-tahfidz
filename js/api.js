@@ -14,7 +14,7 @@
     'landing.public': 1, 'auth.config': 1, 'auth.boot': 1, 'auth.resetList': 1, 'dash.data': 1, 'kelas.list': 1,
     'users.list': 1, 'santri.dir': 1, 'progres.detail': 1, 'ortu.list': 1,
     'pembinaan.list': 1, 'kalender.list': 1, 'ujian.getActive': 1, 'leaderboard.list': 1,
-    'settings.get': 1, 'wa.templates': 1, 'notif.kuras': 1
+    'settings.get': 1, 'wa.templates': 1, 'notif.kuras': 1, 'db.status': 1
   };
 
   function isLiveMode() {
@@ -99,15 +99,20 @@
         RAPOR_KEPSEK_TTD: '',
         RAPOR_KOP_IMG: '',
         LEADERBOARD_AKTIF: 'TRUE',
+        LB_PAGE_TITLE: 'Leaderboard Santri Berprestasi',
+        LB_PAGE_DESC: 'Apresiasi capaian santri lintas jenjang dan halaqah.',
+        LB_ARENA_TOP: 'TOP 12',
+        LB_ARENA_BRAND: 'IQRA CHAMPIONS',
+        LB_ARENA_BADGE: 'Nilai & Capaian Juz Terbaik',
         HOF_AKTIF: 'TRUE',
         HOF_POSITION: 'after-stats',
         HOF_TITLE: 'Santri Berprestasi',
         HOF_SUBTITLE: 'HALL OF FAME TAHFIDZ',
         HOF_ITEMS: JSON.stringify([
-          { id: 'HOF-1', nama: 'Muhammad Al-Fatih', asal: 'Kelas 7A • SMP', jumlah_hafalan: '5 Juz (Mutqin)', prestasi: 'Juara 1 Tasmi\' Kubro', foto_url: '' },
-          { id: 'HOF-2', nama: 'Aisyah Humaira', asal: 'Kelas 8A • SMP', jumlah_hafalan: '10 Juz (Mumtaz)', prestasi: 'Terbaik Tajwid & Fashahah', foto_url: '' },
-          { id: 'HOF-3', nama: 'Zaid bin Tsabit', asal: 'Halaqah Abu Bakar', jumlah_hafalan: '7 Juz (Istiqomah)', prestasi: 'Teladan Muraja\'ah Pagi', foto_url: '' },
-          { id: 'HOF-4', nama: 'Fatimah Az-Zahra', asal: 'Kelas 8B • Pesantren', jumlah_hafalan: '15 Juz (Syahadah)', prestasi: 'Bintang Ahlul Qur\'an', foto_url: '' }
+          { id: 'HOF-1', nama: 'Muhammad Al-Fatih', asal: 'Kelas 7A • SMP', hafalan: '5 Juz (Mutqin)', jumlah_hafalan: '5 Juz (Mutqin)', prestasi: 'Juara 1 Tasmi\' Kubro', foto_url: '' },
+          { id: 'HOF-2', nama: 'Aisyah Humaira', asal: 'Kelas 8A • SMP', hafalan: '10 Juz (Mumtaz)', jumlah_hafalan: '10 Juz (Mumtaz)', prestasi: 'Terbaik Tajwid & Fashahah', foto_url: '' },
+          { id: 'HOF-3', nama: 'Zaid bin Tsabit', asal: 'Halaqah Abu Bakar', hafalan: '7 Juz (Istiqomah)', jumlah_hafalan: '7 Juz (Istiqomah)', prestasi: 'Teladan Muraja\'ah Pagi', foto_url: '' },
+          { id: 'HOF-4', nama: 'Fatimah Az-Zahra', asal: 'Kelas 8B • Pesantren', hafalan: '15 Juz (Syahadah)', jumlah_hafalan: '15 Juz (Syahadah)', prestasi: 'Bintang Ahlul Qur\'an', foto_url: '' }
         ]),
         TARGET_JUZ_PROGRAM: '30',
         THEME_PRESET: 'emerald-gold',
@@ -146,9 +151,11 @@
         { id: 'USR-SNT-12', nama: 'Usman Al-Ghani', role: 'SANTRI_ORANG_TUA', email: 'usman@ortu.id', kode_unik: 'IQR-SNT-012', kelas_ids: 'KLS-UMR', jenjang: 'Pesantren', no_wa_ortu: '628123456012', aktif: 'TRUE' }
       ],
       kalender: [
-        { id: 'KAL-1', tanggal: '2026-12-10', judul: 'Muraja\'ah Akbar Juz 30', kategori: 'murajaah', keterangan: 'Wajib seluruh santri pukul 07.30 WIB' },
-        { id: 'KAL-2', tanggal: '2026-12-15', judul: 'Ujian Tasmi\' Akhir Semester', kategori: 'ujian', keterangan: 'Penguji: Dewan Asatidz Tahfidz' },
-        { id: 'KAL-3', tanggal: '2026-12-20', judul: 'Wisuda & Pembagian Sertifikat', kategori: 'agenda', keterangan: 'Aula Utama Pesantren Al-Hikmah' }
+        { id: 'KAL-1', tanggal: '2026-12-10', judul: 'Target Ziyadah Awal Bulan', kategori: 'ziyadah', keterangan: 'Target +2 halaman hafalan baru', dibuat_oleh: 'Super Admin', kelas_id: 'ALL', warna: '#10b981' },
+        { id: 'KAL-2', tanggal: '2026-12-12', judul: "Muraja'ah Akbar Juz 30", kategori: 'murajaah', keterangan: 'Wajib seluruh santri pukul 07.30 WIB', dibuat_oleh: 'Super Admin', kelas_id: 'ALL', warna: '#0ea5e9' },
+        { id: 'KAL-3', tanggal: '2026-12-15', judul: "Ujian Tasmi' Akhir Semester", kategori: 'ujian', keterangan: 'Penguji: Dewan Asatidz Tahfidz (Mengikat Semua Kelas)', dibuat_oleh: 'Super Admin', kelas_id: 'ALL', warna: '#ef4444' },
+        { id: 'KAL-4', tanggal: '2026-12-18', judul: 'Libur Persiapan Ujian', kategori: 'libur', keterangan: 'Tidak ada setoran wajib, fokus muraja\'ah mandiri', dibuat_oleh: 'Super Admin', kelas_id: 'ALL', warna: '#f97316' },
+        { id: 'KAL-5', tanggal: '2026-12-20', judul: 'Wisuda & Pembagian Sertifikat', kategori: 'kegiatan', keterangan: 'Aula Utama Pesantren Al-Hikmah', dibuat_oleh: 'Super Admin', kelas_id: 'ALL', warna: '#a855f7' }
       ],
       galeri: [
         { id: 'GAL-1', judul: 'Tasmi\' Kubro 5 Juz', tanggal: '2026-11-20', foto_url: sampleSvgPhoto("Tasmi' Kubro Santri", '#065f46'), keterangan: 'Pelaksanaan tasmi\' disaksikan wali santri.' },
@@ -261,6 +268,13 @@
         hero_highlight: db.config.HERO_HIGHLIGHT, hero_subtitle: db.config.HERO_SUBTITLE, tentang_lembaga: db.config.TENTANG_LEMBAGA,
         telepon: db.config.TELEPON, email: db.config.EMAIL, alamat: db.config.ALAMAT,
         leaderboard_aktif: db.config.LEADERBOARD_AKTIF === 'TRUE',
+        lb_config: {
+          page_title: db.config.LB_PAGE_TITLE || 'Leaderboard Santri Berprestasi',
+          page_desc: db.config.LB_PAGE_DESC || 'Apresiasi capaian santri lintas jenjang dan halaqah.',
+          arena_top: db.config.LB_ARENA_TOP || 'TOP 12',
+          arena_brand: db.config.LB_ARENA_BRAND || 'IQRA CHAMPIONS',
+          arena_badge: db.config.LB_ARENA_BADGE || 'Nilai & Capaian Juz Terbaik'
+        },
         hof_aktif: db.config.HOF_AKTIF !== 'FALSE',
         hof_position: db.config.HOF_POSITION || 'after-stats',
         hof_title: db.config.HOF_TITLE || 'Santri Berprestasi',
@@ -400,20 +414,45 @@
         var matchUj = ujAktif.santri_id === user.id || ujAktif.kelas_id === user.kelas_ids || ujAktif.kelas_id === 'ALL';
         if (!matchUj) ujAktif = null;
       }
+      var alwDash = allowedKelasFor(user);
+      var visCal = (db.kalender || []).filter(function (k) {
+        var kl = String(k.kelas_id || 'ALL').trim() || 'ALL';
+        if (user.role === 'SUPER_ADMIN') return true;
+        if (kl === 'ALL') return true;
+        if (user.role === 'SANTRI_ORANG_TUA') return String(user.kelas_ids || '') === kl;
+        return !alwDash || alwDash.indexOf(kl) !== -1;
+      }).map(function (k) {
+        var kat = String(k.kategori || 'agenda').toLowerCase();
+        var colMap = { ziyadah: '#10b981', murajaah: '#0ea5e9', ujian: '#ef4444', libur: '#f97316', kegiatan: '#a855f7', agenda: '#c8a253' };
+        return Object.assign({}, k, { kategori: kat, kelas_id: String(k.kelas_id || 'ALL').trim() || 'ALL', warna: k.warna || colMap[kat] || '#c8a253' });
+      });
+      var visClassesDash = alwDash
+        ? db.classes.filter(function (c) { return alwDash.indexOf(c.id) !== -1; })
+        : db.classes;
+
       var todayIso = new Date().toISOString().slice(0, 10);
-      var jadwalUjianHariIni = db.kalender.find(function (k) {
-        return k.kategori === 'ujian' && k.tanggal === todayIso;
+      var jadwalUjianHariIni = visCal.find(function (k) {
+        var scope = String(k.kelas_id || 'ALL').trim() || 'ALL';
+        return k.kategori === 'ujian' && scope === 'ALL' && k.tanggal === todayIso;
       }) || null;
       return localOk({
         metrics: { total_santri: visSantri.length, setoran_hari_ini: mySet.length, antrean_verifikasi: myQ.length, rata_skor: avg, rata_predikat: avg ? window.hitungPredikat(avg).predikat : '-' },
         ujian_aktif: ujAktif,
         jadwal_ujian_hari_ini: jadwalUjianHariIni,
         pesan_notif_ujian: db.config.PESAN_NOTIF_UJIAN || "Sedang berlangsung Ujian Tahfidz — Semangat untuk seluruh Asatidz dan Santri, semoga dimudahkan dan meraih hasil Mumtaz!",
-        kalender_akademik: db.kalender,
+        kalender_akademik: visCal,
+        kelas_list: visClassesDash.map(function (c) { return { id: c.id, nama_kelas: c.nama_kelas, jenjang: c.jenjang }; }),
         kalender_murajaah: db.murajaah.filter(function (m) { return ids.indexOf(m.santri_id) !== -1; }),
         aktivitas_terbaru: mySet.slice().reverse().slice(0, 6),
         pembinaan_terbaru: myP.slice().reverse().slice(0, 5),
         leaderboard_aktif: db.config.LEADERBOARD_AKTIF === 'TRUE',
+        lb_config: {
+          page_title: db.config.LB_PAGE_TITLE || 'Leaderboard Santri Berprestasi',
+          page_desc: db.config.LB_PAGE_DESC || 'Apresiasi capaian santri lintas jenjang dan halaqah.',
+          arena_top: db.config.LB_ARENA_TOP || 'TOP 12',
+          arena_brand: db.config.LB_ARENA_BRAND || 'IQRA CHAMPIONS',
+          arena_badge: db.config.LB_ARENA_BADGE || 'Nilai & Capaian Juz Terbaik'
+        },
         leaderboard: lb
       });
     }
@@ -466,10 +505,15 @@
         return localOk(uEx);
       }
       var pref = data.role === 'PENGAJAR' ? 'PGJ' : (data.role === 'SUPER_ADMIN' ? 'ADM' : 'SNT');
-      var kode = 'IQR-' + pref + '-' + Math.floor(100 + Math.random() * 900);
+      var usedKodes = {};
+      db.users.forEach(function (u) { if (u.kode_unik) usedKodes[String(u.kode_unik).toUpperCase()] = 1; });
+      var kode = String(data.kode_unik || '').trim().toUpperCase();
+      while (!kode || usedKodes[kode]) {
+        kode = 'IQR-' + pref + '-' + Math.floor(1000 + Math.random() * 9000);
+      }
       var nu = {
         id: 'USR-' + Date.now(), nama: data.nama, role: data.role || 'SANTRI_ORANG_TUA',
-        email: data.email || '', kode_unik: kode, kelas_ids: data.kelas_ids || '',
+        email: data.email || '', kode_unik: kode, local_password: data.password || '', kelas_ids: data.kelas_ids || '',
         jenjang: data.jenjang || '', no_wa_ortu: data.no_wa_ortu || '',
         jabatan: data.jabatan || '', catatan_profil: data.catatan_profil || '',
         foto_url: data.foto_url || '', aktif: 'TRUE'
@@ -596,7 +640,14 @@
       return localOk({
         aktif: db.config.LEADERBOARD_AKTIF !== 'FALSE',
         classes: db.classes,
-        items: lbItems
+        items: lbItems,
+        lb_config: {
+          page_title: db.config.LB_PAGE_TITLE || 'Leaderboard Santri Berprestasi',
+          page_desc: db.config.LB_PAGE_DESC || 'Apresiasi capaian santri lintas jenjang dan halaqah.',
+          arena_top: db.config.LB_ARENA_TOP || 'TOP 12',
+          arena_brand: db.config.LB_ARENA_BRAND || 'IQRA CHAMPIONS',
+          arena_badge: db.config.LB_ARENA_BADGE || 'Nilai & Capaian Juz Terbaik'
+        }
       });
     }
 
@@ -752,16 +803,65 @@
       return localOk({ read: true });
     }
 
-    if (action === 'kalender.list') return localOk(db.kalender);
+    if (action === 'kalender.list') {
+      var alwKal = allowedKelasFor(user);
+      var kCol = { ziyadah: '#10b981', murajaah: '#0ea5e9', ujian: '#ef4444', libur: '#f97316', kegiatan: '#a855f7', agenda: '#c8a253' };
+      return localOk((db.kalender || []).filter(function (k) {
+        var kl = String(k.kelas_id || 'ALL').trim() || 'ALL';
+        if (user.role === 'SUPER_ADMIN') return true;
+        if (kl === 'ALL') return true;
+        if (user.role === 'SANTRI_ORANG_TUA') return String(user.kelas_ids || '') === kl;
+        return !alwKal || alwKal.indexOf(kl) !== -1;
+      }).map(function (k) {
+        var kat = String(k.kategori || 'agenda').toLowerCase();
+        return Object.assign({}, k, { kategori: kat, kelas_id: String(k.kelas_id || 'ALL').trim() || 'ALL', warna: k.warna || kCol[kat] || '#c8a253' });
+      }));
+    }
     if (action === 'kalender.save') {
-      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin yang dapat mengubah kalender akademik.');
-      var nk = { id: 'KAL-' + Date.now(), tanggal: data.tanggal, judul: data.judul, kategori: data.kategori || 'ujian', keterangan: data.keterangan || '' };
-      db.kalender.push(nk);
+      if (user.role === 'SANTRI_ORANG_TUA') return localErr('FORBIDDEN', 'Akses ditolak.');
+      var kat = String(data.kategori || 'agenda').toLowerCase().trim();
+      var kIdSave = String(data.kelas_id || 'ALL').trim() || 'ALL';
+      var colMapSave = { ziyadah: '#10b981', murajaah: '#0ea5e9', ujian: '#ef4444', libur: '#f97316', kegiatan: '#a855f7', agenda: '#c8a253' };
+      var warna = String(data.warna || '').trim() || colMapSave[kat] || '#c8a253';
+      if (user.role === 'PENGAJAR') {
+        if (kat === 'ujian') return localErr('FORBIDDEN', 'Jadwal Ujian wajib mengikuti Kalender Utama dari Super Admin.');
+        if (kIdSave === 'ALL') return localErr('FORBIDDEN', 'Pengajar hanya dapat mengatur jadwal khusus kelas ampuan, bukan Kalender Utama.');
+        var alwPgj = allowedKelasFor(user) || [];
+        if (alwPgj.indexOf(kIdSave) === -1) return localErr('FORBIDDEN', 'Akses ditolak: kelas ini bukan kelas ampuan Anda.');
+      }
+      var nk = {
+        id: data.id || ('KAL-' + Date.now()),
+        tanggal: data.tanggal,
+        judul: data.judul,
+        kategori: kat,
+        keterangan: data.keterangan || '',
+        dibuat_oleh: user.nama,
+        kelas_id: kIdSave,
+        warna: warna
+      };
+      if (data.id) {
+        var idxK = db.kalender.findIndex(function (x) { return x.id === data.id; });
+        if (idxK !== -1) {
+          if (user.role === 'PENGAJAR' && (db.kalender[idxK].kategori === 'ujian' || !db.kalender[idxK].kelas_id || db.kalender[idxK].kelas_id === 'ALL' || (allowedKelasFor(user) || []).indexOf(db.kalender[idxK].kelas_id) === -1)) {
+            return localErr('FORBIDDEN', 'Pengajar tidak dapat mengubah jadwal Kalender Utama / Ujian.');
+          }
+          db.kalender[idxK] = nk;
+        }
+      } else {
+        db.kalender.push(nk);
+      }
       saveLocalDB(db);
       return localOk(nk);
     }
     if (action === 'kalender.delete') {
-      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Akses ditolak.');
+      if (user.role === 'SANTRI_ORANG_TUA') return localErr('FORBIDDEN', 'Akses ditolak.');
+      if (user.role === 'PENGAJAR') {
+        var targetK = db.kalender.find(function (k) { return k.id === data.id; });
+        var alwDel = allowedKelasFor(user) || [];
+        if (!targetK || targetK.kategori === 'ujian' || !targetK.kelas_id || targetK.kelas_id === 'ALL' || alwDel.indexOf(targetK.kelas_id) === -1) {
+          return localErr('FORBIDDEN', 'Pengajar hanya dapat menghapus jadwal kelas ampuannya (bukan Kalender Utama / Ujian).');
+        }
+      }
       db.kalender = db.kalender.filter(function (k) { return k.id !== data.id; });
       saveLocalDB(db);
       return localOk({ deleted: true });
@@ -851,6 +951,24 @@
         return { sheet: name, inserted: isDry ? ((i % 3) + 1) : ((i % 3) + 1), updated: i % 2, skipped: 0 };
       });
       return localOk({ dryRun: isDry, results: simRes, simulated: true });
+    }
+    if (action === 'db.status' || action === 'db.split') {
+      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin.');
+      if (action === 'db.split') {
+        db.config.DB_SHARD_MODE = 'terpisah';
+        saveLocalDB(db);
+      }
+      var splitOn = db.config.DB_SHARD_MODE === 'terpisah';
+      return localOk({
+        mode: splitOn ? 'terpisah' : 'tunggal',
+        simulated: true,
+        shards: [
+          { key: 'UTAMA', nama: 'Database Utama (Lembaga, Kelas & Pengaturan)', id: 'LOCAL-DB-UTAMA', url: '', sheets: ['Config_Lembaga', 'Users', 'Kelas_Halaqah', 'Kalender_Akademik', 'Galeri_Kegiatan', 'Template_Pesan_WA', 'Permintaan_Reset_Sandi', 'Antrian_Notif', 'Audit_Log'], aktif: true },
+          { key: 'PENGAJAR', nama: 'Database Khusus Pengajar', id: splitOn ? 'LOCAL-DB-PENGAJAR' : '', url: '', sheets: ['Data_Pengajar'], aktif: splitOn },
+          { key: 'SANTRI', nama: 'Database Khusus Santri, Rapor & Sertifikat', id: splitOn ? 'LOCAL-DB-SANTRI' : '', url: '', sheets: ['Data_Santri', 'Rapor_Santri', 'Sertifikat'], aktif: splitOn },
+          { key: 'HAFALAN', nama: 'Database Transaksi Hafalan, Ujian & Pembinaan', id: splitOn ? 'LOCAL-DB-HAFALAN' : '', url: '', sheets: ['Setoran_Hafalan', 'Hafalan_OrangTua', 'Laporan_Pembinaan', 'Jadwal_Murajaah', 'Ujian_Sesi'], aktif: splitOn }
+        ]
+      });
     }
     if (action === 'wa.templates') return localOk(db.waTemplates);
     if (action === 'wa.saveTemplate') {
@@ -1062,7 +1180,7 @@
         var q = minta && minta[i];
         if (r && r.ok && q) self.c[self.kunci(q[0], q[1])] = { d: r.data, t: Date.now(), h: hashData(r.data) };
       });
-      this.simpanSesi();
+      this.simpanSesiSegera();
     },
     hapusSemua: function () {
       this.c = {};
@@ -1081,7 +1199,7 @@
       else if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: 2000 });
       else setTimeout(fn, 700);
     },
-    simpanSesi: debounce(function () {
+    simpanSesiSegera: function () {
       var u = getUser();
       if (!u) return;
       try {
@@ -1089,6 +1207,9 @@
         Object.keys(Data.c).sort(function (a, b) { return Data.c[b].t - Data.c[a].t; }).slice(0, 30).forEach(function (k) { o[k] = Data.c[k]; });
         sessionStorage.setItem('swr_' + u.id, JSON.stringify(o));
       } catch (e) {}
+    },
+    simpanSesi: debounce(function () {
+      Data.simpanSesiSegera();
     }, 800),
     pulihkanSesi: function (uid) {
       try {

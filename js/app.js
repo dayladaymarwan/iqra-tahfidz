@@ -32,6 +32,8 @@
     ujiSurahAwal: 78,
     ujiSurahAkhir: 114,
     selectedCalDate: new Date().toISOString().slice(0, 10),
+    calMonthYm: new Date().toISOString().slice(0, 7),
+    calScopeFilter: 'all',
     examTimerSec: 0,
     examTimerId: null,
     syncCountdownId: null,
@@ -68,18 +70,36 @@
     setTimeout(function () { el.remove(); }, 3600);
   }
 
-  function openModal(title, html, isWide) {
+  function openModal(title, html, sizeMode) {
     $('#modal-title').textContent = title;
     $('#modal-body').innerHTML = html;
     var box = $('#modal-root .modal-box');
-    if (box) box.classList.toggle('modal-wide', !!isWide);
+    if (box) {
+      box.classList.toggle('modal-wide', sizeMode === true || sizeMode === 'wide');
+      box.classList.toggle('modal-exam-xl', sizeMode === 'exam-xl');
+    }
     $('#modal-root').classList.remove('hidden');
   }
 
   function closeModal() {
+    if (state.examModalTimerActive && state.examTimerId) {
+      clearInterval(state.examTimerId);
+      state.examTimerId = null;
+      state.examModalTimerActive = false;
+    }
     $('#modal-root').classList.add('hidden');
     var box = $('#modal-root .modal-box');
-    if (box) box.classList.remove('modal-wide');
+    if (box) {
+      box.classList.remove('modal-wide');
+      box.classList.remove('modal-exam-xl');
+    }
+  }
+
+  function generateClientKode(prefix) {
+    var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    var tail = '';
+    for (var i = 0; i < 6; i++) tail += chars[Math.floor(Math.random() * chars.length)];
+    return 'IQR-' + (prefix || 'SNT') + '-' + tail;
   }
 
   function showAccessDenied(msg, triggerEl) {
@@ -201,12 +221,22 @@
   }
 
   var LANDING_CACHE_KEY = 'iqra_landing_cache_v1';
+  var LB_TEXT_CACHE_KEY = 'iqra_lb_text_cache_v1';
   function saveLandingCache(d) {
     try { if (d) localStorage.setItem(LANDING_CACHE_KEY, JSON.stringify(d)); } catch (e) {}
   }
   function loadLandingCache() {
     try {
       var raw = localStorage.getItem(LANDING_CACHE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function saveLbTextCache(lb) {
+    try { if (lb && typeof lb === 'object') localStorage.setItem(LB_TEXT_CACHE_KEY, JSON.stringify(lb)); } catch (e) {}
+  }
+  function loadLbTextCache() {
+    try {
+      var raw = localStorage.getItem(LB_TEXT_CACHE_KEY);
       return raw ? JSON.parse(raw) : null;
     } catch (e) { return null; }
   }
@@ -284,7 +314,7 @@
                 '<div class="hof-name-text" title="' + esc(nm) + '">' + esc(nm) + '</div>' +
                 '<div class="hof-submeta">' +
                   '<span class="hof-origin">' + esc(it.asal || '-') + '</span>' +
-                  '<span class="hof-hafalan-pill">' + esc(it.hafalan || '-') + '</span>' +
+                  '<span class="hof-hafalan-pill">' + esc(it.hafalan || it.jumlah_hafalan || '-') + '</span>' +
                 '</div>' +
                 (it.prestasi ? '<div class="hof-prestasi">' + esc(it.prestasi) + '</div>' : '') +
               '</div>' +
@@ -302,6 +332,7 @@
     if (!d) return;
     state.landingData = d;
     saveLandingCache(d);
+    if (d.lb_config) saveLbTextCache(d.lb_config);
     applyPalette(d);
 
     $('#lp-inst-name').textContent = d.nama_lembaga;
@@ -315,7 +346,20 @@
     $('#lp-contact-phone').textContent = d.telepon;
     $('#lp-contact-email').textContent = d.email;
     $('#lp-contact-addr').textContent = d.alamat;
-    $('#lp-system-mode').textContent = window.IQRA_API.isLiveMode() ? 'Terhubung Google Sheets (Turbo 2)' : 'Mode Pratinjau Lokal';
+    var waBtn = $('#lp-wa-btn');
+    if (waBtn) {
+      var waNum = String(d.telepon || '').replace(/\D+/g, '');
+      if (waNum.indexOf('0') === 0) waNum = '62' + waNum.slice(1);
+      if (waNum.length >= 8) {
+        waBtn.setAttribute('href', 'https://wa.me/' + waNum);
+        waBtn.setAttribute('target', '_blank');
+        waBtn.setAttribute('rel', 'noopener');
+      } else {
+        waBtn.setAttribute('href', '#kontak');
+        waBtn.removeAttribute('target');
+        waBtn.removeAttribute('rel');
+      }
+    }
 
     var bgEl = $('#lp-hero-bg');
     var bright = Number(d.hero_brightness != null ? d.hero_brightness : 50);
@@ -378,11 +422,14 @@
     renderLandingHof(d);
   }
 
-  async function loadLanding() {
+  async function loadLanding(force) {
     var cached = loadLandingCache();
-    if (cached) applyBranding(cached);
-    var res = await window.IQRA_API.Q('landing.public', {});
-    if (res.success) applyBranding(res.data);
+    if (cached && !force) applyBranding(cached);
+    var res = await window.IQRA_API.Q('landing.public', {}, { paksa: true });
+    if (res.success && res.data) {
+      applyBranding(res.data);
+      saveLandingCache(res.data);
+    }
   }
 
   // =========================================================================
@@ -662,7 +709,13 @@
       PENGAJAR: 'Assalamu\'alaikum, Ustadz/Ustadzah',
       SANTRI_ORANG_TUA: 'Ahlan wa Sahlan, Wali / Ananda'
     };
-    $('#tb-greeting').textContent = (welcomePrefix[user.role] || 'Selamat Datang,') + ' ' + user.nama;
+    var rawNama = String(user.nama || '').trim();
+    var hasRoleWord = (user.role === 'SUPER_ADMIN' && /^super\s*admin/i.test(rawNama)) ||
+      (user.role === 'PENGAJAR' && /^ustadz/i.test(rawNama));
+    var greetLine = hasRoleWord
+      ? ('Selamat Datang, ' + rawNama)
+      : ((welcomePrefix[user.role] || 'Selamat Datang,') + ' ' + rawNama);
+    $('#tb-greeting').textContent = greetLine;
     $('#tb-role-pill').textContent = roleLabels[user.role] || user.role;
     $('#tb-avatar').textContent = initials(user.nama);
     $('#tb-avatar').title = 'Klik untuk Ganti Kata Sandi';
@@ -867,10 +920,38 @@
         '</div>';
     }
 
-    var events = d.kalender_akademik || [];
+    var CAL_CAT_META = {
+      ziyadah: { label: 'Ziyadah / Hafalan Baru', color: '#10b981' },
+      murajaah: { label: "Muraja'ah", color: '#0ea5e9' },
+      ujian: { label: "Ujian / Tasmi'", color: '#ef4444' },
+      libur: { label: 'Hari Libur', color: '#f97316' },
+      kegiatan: { label: 'Kegiatan / Event', color: '#a855f7' },
+      agenda: { label: 'Agenda Lembaga', color: '#c8a253' }
+    };
+    function calCatInfo(kat) {
+      return CAL_CAT_META[String(kat || '').toLowerCase()] || CAL_CAT_META.agenda;
+    }
+
+    var allEvents = (d.kalender_akademik || []).slice();
     var mrjList = d.kalender_murajaah || [];
-    var now = new Date();
-    var ym = now.toISOString().slice(0, 7); // YYYY-MM
+    var kelasListDash = d.kelas_list || [];
+    var kelasNameMap = {};
+    kelasListDash.forEach(function (kl) { kelasNameMap[String(kl.id)] = kl.nama_kelas; });
+
+    var events = allEvents.filter(function (ev) {
+      if (state.calScopeFilter !== 'kelas') return true;
+      var sc = String(ev.kelas_id || 'ALL').trim() || 'ALL';
+      return sc !== 'ALL' || String(ev.kategori) === 'ujian';
+    });
+
+    var ym = state.calMonthYm || new Date().toISOString().slice(0, 7);
+    var ymParts = ym.split('-');
+    var calYear = Number(ymParts[0]) || new Date().getFullYear();
+    var calMonth = Number(ymParts[1]) || (new Date().getMonth() + 1);
+    var firstDow = new Date(calYear, calMonth - 1, 1).getDay();
+    var daysInMonth = new Date(calYear, calMonth, 0).getDate();
+    var monthNamesId = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    var calMonthLabel = (monthNamesId[calMonth - 1] || '') + ' ' + calYear;
 
     var eventByDate = {};
     events.forEach(function (ev) {
@@ -879,21 +960,52 @@
     });
     mrjList.forEach(function (m) {
       if (!eventByDate[m.tanggal_jadwal]) eventByDate[m.tanggal_jadwal] = [];
-      eventByDate[m.tanggal_jadwal].push({ id: m.id, tanggal: m.tanggal_jadwal, judul: "Muraja'ah " + m.surah, kategori: 'murajaah', keterangan: 'Jadwal otomatis H+' + m.interval_hari, auto: true });
+      eventByDate[m.tanggal_jadwal].push({
+        id: m.id,
+        tanggal: m.tanggal_jadwal,
+        judul: "Muraja'ah " + m.surah,
+        kategori: 'murajaah',
+        warna: '#0ea5e9',
+        kelas_id: 'ALL',
+        keterangan: 'Jadwal otomatis H+' + m.interval_hari,
+        auto: true
+      });
     });
 
     var calDays = '';
-    for (var day = 1; day <= 31; day++) {
+    for (var pad = 0; pad < firstDow; pad++) {
+      calDays += '<span class="cal-pad" aria-hidden="true"></span>';
+    }
+    for (var day = 1; day <= daysInMonth; day++) {
       var dd = (day < 10 ? '0' + day : String(day));
       var iso = ym + '-' + dd;
       var dayEvs = eventByDate[iso] || [];
+      var primaryCol = dayEvs.length ? (dayEvs[0].warna || calCatInfo(dayEvs[0].kategori).color) : '';
       var cls = 'cal-day';
-      if (dayEvs.length) cls += ' ' + (dayEvs[0].kategori || 'agenda');
+      if (dayEvs.length) cls += ' has-ev';
       if (iso === state.selectedCalDate) cls += ' selected';
-      calDays += '<button type="button" class="' + cls + '" data-cal-date="' + iso + '" title="' + (dayEvs[0] ? esc(dayEvs[0].judul) : iso) + '">' + dd + '</button>';
+      var dotsHtml = dayEvs.length
+        ? '<span class="cal-dots">' + dayEvs.slice(0, 4).map(function (e) {
+            var c = e.warna || calCatInfo(e.kategori).color;
+            return '<i class="cal-dot" style="background:' + esc(c) + '"></i>';
+          }).join('') + '</span>'
+        : '<span class="cal-dots"></span>';
+      var tip = dayEvs.map(function (e) { return e.judul; }).join(' | ') || iso;
+      calDays += '<button type="button" class="' + cls + '" style="' + (primaryCol ? '--ev-color:' + esc(primaryCol) : '') + '" data-cal-date="' + iso + '" title="' + esc(tip) + '">' +
+        '<span class="cal-day-num">' + dd + '</span>' + dotsHtml +
+      '</button>';
     }
 
     var selectedEvs = eventByDate[state.selectedCalDate] || [];
+    var calHeaderActions = '';
+    if (user.role === 'SUPER_ADMIN') {
+      calHeaderActions = '<button type="button" class="btn btn-primary btn-sm" id="btn-add-cal">+ Tambah Agenda</button>';
+    } else if (user.role === 'PENGAJAR') {
+      calHeaderActions = '<button type="button" class="btn btn-primary btn-sm" id="btn-add-cal-pgj">+ Jadwal Kelas</button>';
+    } else {
+      calHeaderActions = '<span class="badge badge-emerald">Sinkron Pusat &amp; Kelas</span>';
+    }
+
     var podiumHtml = '';
     if (d.leaderboard_aktif && d.leaderboard.length) {
       var top3 = d.leaderboard.slice(0, 3);
@@ -916,17 +1028,51 @@
       '<div class="dash-2col">' +
         '<div class="dash-col">' +
           '<div class="card">' +
-            '<div class="card-head"><h2>Kalender Akademik &amp; Muraja\'ah</h2>' +
-              (user.role === 'SUPER_ADMIN' ? '<button type="button" class="btn btn-primary btn-sm" id="btn-add-cal">+ Tambah Agenda</button>' : '<span class="badge badge-emerald">Tersinkron Pusat</span>') +
+            '<div class="card-head"><h2>Kalender Akademik &amp; Muraja\'ah</h2>' + calHeaderActions + '</div>' +
+            '<div class="cal-head-nav">' +
+              '<div class="cal-month-nav">' +
+                '<button type="button" class="btn btn-outline btn-sm" id="cal-prev-m" aria-label="Bulan sebelumnya">&lsaquo;</button>' +
+                '<span class="cal-month-label">' + esc(calMonthLabel) + '</span>' +
+                '<button type="button" class="btn btn-outline btn-sm" id="cal-next-m" aria-label="Bulan berikutnya">&rsaquo;</button>' +
+              '</div>' +
+              ((user.role === 'PENGAJAR' || user.role === 'SANTRI_ORANG_TUA') ? (
+                '<div class="cal-filter-row">' +
+                  '<button type="button" class="pill-tab ' + (state.calScopeFilter === 'all' ? 'active' : '') + '" data-cal-scope="all">Utama + Kelas</button>' +
+                  '<button type="button" class="pill-tab ' + (state.calScopeFilter === 'kelas' ? 'active' : '') + '" data-cal-scope="kelas">Fokus Kelas (Ujian Ikut Utama)</button>' +
+                '</div>'
+              ) : '') +
             '</div>' +
             '<div class="cal-grid"><div class="cal-dow">Min</div><div class="cal-dow">Sen</div><div class="cal-dow">Sel</div><div class="cal-dow">Rab</div><div class="cal-dow">Kam</div><div class="cal-dow">Jum</div><div class="cal-dow">Sab</div>' + calDays + '</div>' +
-            '<div class="cal-legend"><span><i class="dot dot-red"></i>Ujian / Tasmi\'</span><span><i class="dot dot-gold"></i>Muraja\'ah</span><span><i class="dot dot-blue"></i>Agenda Lembaga</span><span><i class="dot dot-green"></i>Ziyadah</span></div>' +
+            '<div class="cal-legend">' +
+              '<span><i class="dot dot-ziyadah"></i>Ziyadah</span>' +
+              '<span><i class="dot dot-murajaah"></i>Muraja\'ah</span>' +
+              '<span><i class="dot dot-ujian"></i>Ujian / Tasmi\'</span>' +
+              '<span><i class="dot dot-libur"></i>Hari Libur</span>' +
+              '<span><i class="dot dot-kegiatan"></i>Kegiatan</span>' +
+              '<span><i class="dot dot-agenda"></i>Agenda</span>' +
+            '</div>' +
             '<div class="cal-agenda-box">' +
               '<strong style="font-size:13px">Agenda Tanggal ' + esc(state.selectedCalDate) + '</strong>' +
               (selectedEvs.length ? selectedEvs.map(function (ev) {
-                return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--surface-alt);padding:8px 12px;border-radius:8px">' +
-                  '<div><strong style="font-size:13px">' + esc(ev.judul) + '</strong><p class="text-muted" style="margin:0;font-size:12px">' + esc(ev.keterangan) + '</p></div>' +
-                  (user.role === 'SUPER_ADMIN' && !ev.auto ? '<button type="button" class="btn btn-outline-danger btn-sm" data-del-cal="' + esc(ev.id) + '">Hapus</button>' : '') +
+                var meta = calCatInfo(ev.kategori);
+                var evColor = ev.warna || meta.color;
+                var scopeKey = String(ev.kelas_id || 'ALL').trim() || 'ALL';
+                var scopeLabel = scopeKey === 'ALL' ? 'Kalender Utama' : ('Kelas: ' + (kelasNameMap[scopeKey] || scopeKey));
+                var canDel = !ev.auto && (
+                  user.role === 'SUPER_ADMIN' ||
+                  (user.role === 'PENGAJAR' && scopeKey !== 'ALL' && String(ev.kategori) !== 'ujian')
+                );
+                return '<div class="cal-ev-item" style="--ev-color:' + esc(evColor) + '">' +
+                  '<div style="min-width:0">' +
+                    '<div class="cal-ev-badges">' +
+                      '<span class="cal-cat-pill" style="--ev-color:' + esc(evColor) + '">' + esc(meta.label) + '</span>' +
+                      '<span class="cal-scope-badge">' + esc(scopeLabel) + '</span>' +
+                    '</div>' +
+                    '<strong style="font-size:13.5px;display:block">' + esc(ev.judul) + '</strong>' +
+                    (ev.keterangan ? '<p class="text-muted" style="margin:2px 0 0;font-size:12px">' + esc(ev.keterangan) + '</p>' : '') +
+                    (ev.dibuat_oleh ? '<small class="text-muted" style="font-size:11px">Oleh: ' + esc(ev.dibuat_oleh) + '</small>' : '') +
+                  '</div>' +
+                  (canDel ? '<button type="button" class="btn btn-outline-danger btn-sm" data-del-cal="' + esc(ev.id) + '">Hapus</button>' : '') +
                 '</div>';
               }).join('') : '<p class="text-muted" style="margin:0;font-size:12px">Tidak ada agenda khusus pada tanggal ini.</p>') +
             '</div>' +
@@ -950,27 +1096,129 @@
     $$('[data-cal-date]').forEach(function (btn) {
       btn.addEventListener('click', function () { state.selectedCalDate = btn.getAttribute('data-cal-date'); renderDashboard(); });
     });
+    function shiftCalMonth(delta) {
+      var dt = new Date(calYear, calMonth - 1 + delta, 1);
+      var mStr = String(dt.getMonth() + 1).padStart(2, '0');
+      state.calMonthYm = dt.getFullYear() + '-' + mStr;
+      renderDashboard();
+    }
+    if ($('#cal-prev-m')) $('#cal-prev-m').addEventListener('click', function () { shiftCalMonth(-1); });
+    if ($('#cal-next-m')) $('#cal-next-m').addEventListener('click', function () { shiftCalMonth(1); });
+    $$('[data-cal-scope]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.calScopeFilter = btn.getAttribute('data-cal-scope') || 'all';
+        renderDashboard();
+      });
+    });
+
     if ($('#btn-add-cal')) {
       $('#btn-add-cal').addEventListener('click', function () {
-        openModal('Tambah Agenda Kalender (Sinkron ke Semua Akun)',
+        openModal('Tambah Agenda Kalender Utama (Multi-Warna & Sinkron)',
           '<form id="form-cal" class="form-stack">' +
-            '<div class="field-group"><label>Tanggal</label><input type="date" class="input" id="cal-tgl" value="' + esc(state.selectedCalDate) + '" required /></div>' +
-            '<div class="field-group"><label>Kategori</label><select class="select" id="cal-kat"><option value="ujian">Ujian / Tasmi\'</option><option value="murajaah">Muraja\'ah Akbar</option><option value="agenda">Agenda Lembaga / Wisuda</option><option value="ziyadah">Target Ziyadah</option></select></div>' +
-            '<div class="field-group"><label>Judul Agenda</label><input class="input" id="cal-judul" required placeholder="Misal: Ujian Juz 30 Semester Ganjil" /></div>' +
-            '<div class="field-group"><label>Keterangan</label><textarea class="textarea" id="cal-ket" placeholder="Informasi waktu, tempat, atau penguji..."></textarea></div>' +
-            '<button type="submit" class="btn btn-primary w-full">Simpan &amp; Sinkronkan</button>' +
+            '<div class="form-grid-2">' +
+              '<div class="field-group"><label>Tanggal</label><input type="date" class="input" id="cal-tgl" value="' + esc(state.selectedCalDate) + '" required /></div>' +
+              '<div class="field-group"><label>Warna Penanda Kalender</label><input type="color" class="input" id="cal-warna" value="#10b981" style="height:42px;padding:4px" /></div>' +
+            '</div>' +
+            '<div class="form-grid-2">' +
+              '<div class="field-group"><label>Kategori Kegiatan</label><select class="select" id="cal-kat">' +
+                '<option value="ziyadah">Ziyadah / Hafalan Baru</option>' +
+                '<option value="murajaah">Muraja\'ah</option>' +
+                '<option value="ujian">Ujian / Tasmi\'</option>' +
+                '<option value="libur">Hari Libur</option>' +
+                '<option value="kegiatan">Kegiatan / Event / Wisuda</option>' +
+                '<option value="agenda">Agenda Lainnya</option>' +
+              '</select></div>' +
+              '<div class="field-group"><label>Target Sinkronisasi</label><select class="select" id="cal-kelas">' +
+                '<option value="ALL">Semua Akun (Kalender Utama)</option>' +
+                kelasListDash.map(function (kl) {
+                  return '<option value="' + esc(kl.id) + '">Khusus Kelas: ' + esc(kl.nama_kelas) + '</option>';
+                }).join('') +
+              '</select></div>' +
+            '</div>' +
+            '<div class="field-group"><label>Judul Agenda</label><input class="input" id="cal-judul" required placeholder="Misal: Pekan Ziyadah Juz 30 / Libur Tengah Semester" /></div>' +
+            '<div class="field-group"><label>Keterangan</label><textarea class="textarea" id="cal-ket" placeholder="Informasi waktu, tempat, atau catatan..."></textarea></div>' +
+            '<button type="submit" class="btn btn-primary w-full">Simpan &amp; Sinkronkan ke Semua Akun</button>' +
           '</form>'
         );
+        $('#cal-kat').addEventListener('change', function () {
+          $('#cal-warna').value = calCatInfo($('#cal-kat').value).color;
+        });
         $('#form-cal').addEventListener('submit', async function (e) {
           e.preventDefault();
           var r = await window.IQRA_API.T('kalender.save', {
-            tanggal: $('#cal-tgl').value, kategori: $('#cal-kat').value,
-            judul: $('#cal-judul').value, keterangan: $('#cal-ket').value
+            tanggal: $('#cal-tgl').value,
+            kategori: $('#cal-kat').value,
+            warna: $('#cal-warna').value,
+            kelas_id: $('#cal-kelas').value || 'ALL',
+            judul: $('#cal-judul').value,
+            keterangan: $('#cal-ket').value
           }, { sesudah: [['dash.data', {}]] });
-          if (r.success) { toast('Agenda kalender tersinkron ke semua akun.', 'success'); closeModal(); renderDashboard(); }
+          if (r.success) {
+            state.selectedCalDate = $('#cal-tgl').value;
+            state.calMonthYm = String($('#cal-tgl').value || '').slice(0, 7) || state.calMonthYm;
+            toast('Agenda kalender multi-warna tersinkron ke semua akun.', 'success');
+            closeModal();
+            renderDashboard();
+          }
         });
       });
     }
+
+    if ($('#btn-add-cal-pgj')) {
+      $('#btn-add-cal-pgj').addEventListener('click', function () {
+        if (!kelasListDash.length) {
+          toast('Anda belum memiliki kelas ampuan untuk dijadwalkan.', 'error');
+          return;
+        }
+        openModal('Atur Jadwal Kelas (Opsional)',
+          '<form id="form-cal-pgj" class="form-stack">' +
+            '<div class="notice-info" style="font-size:12.5px"><strong>Catatan Penting:</strong> Jadwal Ujian / Tasmi\' selalu mengikuti <strong>Kalender Utama Super Admin</strong> dan tidak dapat diubah per kelas.</div>' +
+            '<div class="form-grid-2">' +
+              '<div class="field-group"><label>Tanggal</label><input type="date" class="input" id="cal-pgj-tgl" value="' + esc(state.selectedCalDate) + '" required /></div>' +
+              '<div class="field-group"><label>Warna Penanda</label><input type="color" class="input" id="cal-pgj-warna" value="#10b981" style="height:42px;padding:4px" /></div>' +
+            '</div>' +
+            '<div class="form-grid-2">' +
+              '<div class="field-group"><label>Kategori Jadwal Kelas</label><select class="select" id="cal-pgj-kat">' +
+                '<option value="ziyadah">Ziyadah / Hafalan Baru</option>' +
+                '<option value="murajaah">Muraja\'ah Kelas</option>' +
+                '<option value="kegiatan">Kegiatan Kelas</option>' +
+                '<option value="libur">Libur Khusus Kelas</option>' +
+              '</select></div>' +
+              '<div class="field-group"><label>Pilih Kelas Ampuan</label><select class="select" id="cal-pgj-kelas" required>' +
+                kelasListDash.map(function (kl) {
+                  return '<option value="' + esc(kl.id) + '">' + esc(kl.nama_kelas) + '</option>';
+                }).join('') +
+              '</select></div>' +
+            '</div>' +
+            '<div class="field-group"><label>Judul Jadwal</label><input class="input" id="cal-pgj-judul" required placeholder="Misal: Target Ziyadah Surah An-Naba 1-20" /></div>' +
+            '<div class="field-group"><label>Keterangan</label><textarea class="textarea" id="cal-pgj-ket" placeholder="Catatan khusus untuk santri &amp; orang tua di kelas ini..."></textarea></div>' +
+            '<button type="submit" class="btn btn-primary w-full">Simpan Jadwal Kelas</button>' +
+          '</form>'
+        );
+        $('#cal-pgj-kat').addEventListener('change', function () {
+          $('#cal-pgj-warna').value = calCatInfo($('#cal-pgj-kat').value).color;
+        });
+        $('#form-cal-pgj').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var r = await window.IQRA_API.T('kalender.save', {
+            tanggal: $('#cal-pgj-tgl').value,
+            kategori: $('#cal-pgj-kat').value,
+            warna: $('#cal-pgj-warna').value,
+            kelas_id: $('#cal-pgj-kelas').value,
+            judul: $('#cal-pgj-judul').value,
+            keterangan: $('#cal-pgj-ket').value
+          }, { sesudah: [['dash.data', {}]] });
+          if (r.success) {
+            state.selectedCalDate = $('#cal-pgj-tgl').value;
+            state.calMonthYm = String($('#cal-pgj-tgl').value || '').slice(0, 7) || state.calMonthYm;
+            toast('Jadwal kelas berhasil disimpan dan tersinkron ke orang tua/santri kelas tersebut.', 'success');
+            closeModal();
+            renderDashboard();
+          }
+        });
+      });
+    }
+
     $$('[data-del-cal]').forEach(function (b) {
       b.addEventListener('click', async function () {
         var r = await window.IQRA_API.T('kalender.delete', { id: b.getAttribute('data-del-cal') }, { sesudah: [['dash.data', {}]] });
@@ -1031,6 +1279,30 @@
       state.syncCountdownId = setInterval(updateSyncClock, 1000);
       if ($('#btn-open-stu-mg')) {
         $('#btn-open-stu-mg').addEventListener('click', function () { openStudentMinigameModal(uAktif); });
+      }
+    }
+
+    if (user.role === 'SANTRI_ORANG_TUA' && isExamOccurring && typeof window.openQiroExamMode === 'function') {
+      var examSessionKey = 'iqra_qiro_exam_shown_' + ((d.ujian_aktif && d.ujian_aktif.id) || (d.jadwal_ujian_hari_ini && d.jadwal_ujian_hari_ini.id) || new Date().toISOString().slice(0, 10));
+      var alreadyShownExam = false;
+      try { alreadyShownExam = sessionStorage.getItem(examSessionKey) === '1'; } catch (e) {}
+      if (!alreadyShownExam) {
+        try { sessionStorage.setItem(examSessionKey, '1'); } catch (e) {}
+        var qiroInfo = {
+          judul: (d.jadwal_ujian_hari_ini && d.jadwal_ujian_hari_ini.judul) || 'Ujian Tahfidz Semester',
+          juz_awal: d.ujian_aktif ? d.ujian_aktif.juz_awal : null,
+          juz_akhir: d.ujian_aktif ? d.ujian_aktif.juz_akhir : null,
+          hasActiveTimer: hasActiveTimer,
+          pesan: pesanUjian
+        };
+        setTimeout(function () {
+          if (state.view === 'app' && state.page === 'dashboard') {
+            window.openQiroExamMode(
+              qiroInfo,
+              hasActiveTimer && d.ujian_aktif ? function () { openStudentMinigameModal(d.ujian_aktif); } : null
+            );
+          }
+        }, 420);
       }
     }
   }
@@ -1308,11 +1580,18 @@
 
     function openPengajarModal(editObj) {
       var assigned = editObj ? String(editObj.kelas_ids || '').split(',').map(function (s) { return s.trim(); }) : [];
+      var autoKodePgj = editObj ? (editObj.kode_unik || generateClientKode('PGJ')) : generateClientKode('PGJ');
       openModal(editObj ? 'Edit Akun Pengajar' : 'Buat Akun Pengajar & Kelas Ajar',
         '<form id="form-pgj" class="form-stack">' +
           '<div class="form-grid-2">' +
             '<div class="field-group"><label>Nama Lengkap &amp; Gelar</label><input class="input" id="pg-nama" required value="' + esc(editObj ? editObj.nama : '') + '" placeholder="Ustadz Ahmad, Lc." /></div>' +
             '<div class="field-group"><label>Jabatan</label><input class="input" id="pg-jab" value="' + esc(editObj ? editObj.jabatan : 'Pengajar Tahfidz') + '" /></div>' +
+          '</div>' +
+          '<div class="field-group"><label>Kode Unik Login Pengajar (Ter-generate Otomatis)</label>' +
+            '<div style="display:flex;gap:8px">' +
+              '<input class="input" id="pg-kode" value="' + esc(autoKodePgj) + '" ' + (editObj ? 'readonly' : '') + ' required style="font-family:monospace;font-weight:700" />' +
+              (!editObj ? '<button type="button" class="btn btn-outline btn-sm" id="btn-pg-regen">Acak Ulang</button>' : '') +
+            '</div>' +
           '</div>' +
           '<div class="form-grid-2">' +
             '<div class="field-group"><label>Email Login</label><input type="email" class="input" id="pg-email" value="' + esc(editObj ? editObj.email : '') + '" /></div>' +
@@ -1334,6 +1613,11 @@
           '<button type="submit" class="btn btn-primary w-full">Simpan Akun Pengajar</button>' +
         '</form>'
       );
+      if ($('#btn-pg-regen')) {
+        $('#btn-pg-regen').addEventListener('click', function () {
+          $('#pg-kode').value = generateClientKode('PGJ');
+        });
+      }
       var fotoData = editObj ? (editObj.foto_url || '') : '';
       $('#pg-foto').addEventListener('change', async function (e) {
         if (e.target.files[0]) fotoData = await readAndCompressImage(e.target.files[0], 600, 0.8);
@@ -1343,13 +1627,20 @@
         var selKelas = $$('input[name="pg_kelas"]:checked').map(function (c) { return c.value; }).join(',');
         var finalFoto = fotoData && fotoData.indexOf('data:') === 0 && window.IQRA_API.isLiveMode()
           ? await persistMediaFile(fotoData, 'logo', 'asatidz_' + Date.now() + '.jpg') : fotoData;
+        var kodeInput = $('#pg-kode') ? $('#pg-kode').value.trim() : '';
         var r = await window.IQRA_API.T('users.save', {
           id: editObj ? editObj.id : undefined, role: 'PENGAJAR',
           nama: $('#pg-nama').value, jabatan: $('#pg-jab').value, email: $('#pg-email').value,
+          kode_unik: editObj ? undefined : kodeInput,
           password: $('#pg-pass').value, jenjang: $('#pg-jenjang').value,
           catatan_profil: $('#pg-sanad').value, kelas_ids: selKelas, foto_url: finalFoto
         }, { sesudah: [['users.list', {}], ['landing.public', {}]] });
-        if (r.success) { toast('Akun pengajar tersimpan. Kode: ' + (r.data.kode_unik || editObj.kode_unik), 'success'); closeModal(); renderManajemenPage(); }
+        if (r.success) {
+          var finalKode = (r.data && r.data.kode_unik) || (editObj && editObj.kode_unik) || kodeInput;
+          toast('Akun pengajar tersimpan. Kode Login: ' + finalKode, 'success');
+          closeModal();
+          renderManajemenPage();
+        }
         else toast(r.message, 'error');
       });
     }
@@ -1368,8 +1659,32 @@
           return '<option value="' + s.no + '" ' + (s.no === Number(selNo) ? 'selected' : '') + '>' + s.no + '. ' + esc(s.nama) + ' (Juz ' + s.juz + ')</option>';
         }).join('');
       };
+      var quickPresets = [
+        { label: 'Halaqah TK / PAUD (Juz 30 Pendek)', nama: 'Halaqah Cilik (TK)', jenjang: 'TK / PAUD', kap: 15, target: 1, j1: 30, j2: 30, s1: 93, s2: 114 },
+        { label: 'Kelas SD / MI (Juz 30)', nama: 'Halaqah Juz Amma (SD)', jenjang: 'SD / MI', kap: 20, target: 3, j1: 30, j2: 30, s1: 78, s2: 114 },
+        { label: 'Kelas SMP / MTs (Juz 29–30)', nama: 'Halaqah Mutawasith (SMP)', jenjang: 'SMP / MTs', kap: 20, target: 5, j1: 29, j2: 30, s1: 67, s2: 114 },
+        { label: 'Kelas SMA / MA / Pesantren (5–10 Juz)', nama: 'Halaqah Takhassus (Pesantren)', jenjang: 'Pesantren', kap: 20, target: 10, j1: 26, j2: 30, s1: 46, s2: 114 }
+      ];
+      var existingPickHtml = !editKls ? (
+        '<div class="field-group">' +
+          '<label>Pilih Cepat dari Data Kelas yang Sudah Ada / Template</label>' +
+          '<select class="select" id="kl-preset-pick">' +
+            '<option value="">-- Ketik Nama Baru atau Pilih Kelas / Template --</option>' +
+            (classes.length ? '<optgroup label="Kelas Tersimpan di Database">' +
+              classes.map(function (c) {
+                return '<option value="CLS:' + esc(c.id) + '">' + esc(c.nama_kelas) + ' (' + esc(c.jenjang || '-') + ')</option>';
+              }).join('') + '</optgroup>' : '') +
+            '<optgroup label="Template Cepat per Jenjang">' +
+              quickPresets.map(function (p, i) {
+                return '<option value="TPL:' + i + '">' + esc(p.label) + '</option>';
+              }).join('') +
+            '</optgroup>' +
+          '</select>' +
+        '</div>'
+      ) : '';
       openModal(editKls ? 'Edit Kelas & Kewajiban Semester' : 'Tambah Kelas / Halaqah Baru',
         '<form id="form-kls" class="form-stack">' +
+          existingPickHtml +
           '<div class="field-group"><label>Nama Kelas / Halaqah</label><input class="input" id="kl-nama" required value="' + esc(editKls ? editKls.nama_kelas : '') + '" placeholder="Contoh: Halaqah Utsman (5 SD)" /></div>' +
           '<div class="form-grid-2">' +
             '<div class="field-group"><label>Pilih Jenjang</label><select class="select" id="kl-jenjang">' + JENJANG_OPTS.map(function (j) { return '<option ' + (editKls && editKls.jenjang === j ? 'selected' : '') + '>' + j + '</option>'; }).join('') + '</select></div>' +
@@ -1390,6 +1705,38 @@
           '<button type="submit" class="btn btn-primary w-full">Simpan Kelas &amp; Kewajiban Semester</button>' +
         '</form>'
       );
+      if ($('#kl-preset-pick')) {
+        $('#kl-preset-pick').addEventListener('change', function (e) {
+          var val = e.target.value;
+          if (!val) return;
+          if (val.indexOf('CLS:') === 0) {
+            var cls = classes.find(function (c) { return c.id === val.slice(4); });
+            if (cls) {
+              $('#kl-nama').value = cls.nama_kelas + ' (Kelas Paralel)';
+              $('#kl-jenjang').value = cls.jenjang || JENJANG_OPTS[0];
+              $('#kl-sem').value = cls.semester || 'Ganjil 2026/2027';
+              $('#kl-kap').value = cls.kapasitas || 20;
+              $('#kl-juz').value = cls.target_juz || 5;
+              $('#kl-j1').value = cls.wajib_juz_awal || 30;
+              $('#kl-j2').value = cls.wajib_juz_akhir || 30;
+              $('#kl-s1').value = String(cls.wajib_surah_awal || 78);
+              $('#kl-s2').value = String(cls.wajib_surah_akhir || 114);
+            }
+          } else if (val.indexOf('TPL:') === 0) {
+            var p = quickPresets[Number(val.slice(4))];
+            if (p) {
+              $('#kl-nama').value = p.nama;
+              $('#kl-jenjang').value = p.jenjang;
+              $('#kl-kap').value = p.kap;
+              $('#kl-juz').value = p.target;
+              $('#kl-j1').value = p.j1;
+              $('#kl-j2').value = p.j2;
+              $('#kl-s1').value = String(p.s1);
+              $('#kl-s2').value = String(p.s2);
+            }
+          }
+        });
+      }
       $('#form-kls').addEventListener('submit', async function (e) {
         e.preventDefault();
         var r = await window.IQRA_API.T('kelas.save', {
@@ -1413,9 +1760,13 @@
 
     if ($('#btn-add-snt')) {
       $('#btn-add-snt').addEventListener('click', function () {
+        var initSntKode = generateClientKode('SNT');
         openModal('Tambah Santri (Kode Akses Bersama Anak & Ortu)',
           '<form id="form-snt" class="form-stack">' +
             '<div class="field-group"><label>Nama Lengkap Santri</label><input class="input" id="sn-nama" required /></div>' +
+            '<div class="field-group"><label>Kode Unik Login Anak &amp; Orang Tua (Otomatis)</label>' +
+              '<div style="display:flex;gap:8px"><input class="input" id="sn-kode" value="' + esc(initSntKode) + '" required style="font-family:monospace;font-weight:700" /><button type="button" class="btn btn-outline btn-sm" id="btn-sn-regen">Acak Ulang</button></div>' +
+            '</div>' +
             '<div class="form-grid-2">' +
               '<div class="field-group"><label>Jenjang</label><select class="select" id="sn-jenjang">' + JENJANG_OPTS.map(function (j) { return '<option>' + j + '</option>'; }).join('') + '</select></div>' +
               '<div class="field-group"><label>Kelas / Halaqah</label><select class="select" id="sn-kls">' + classes.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.nama_kelas) + '</option>'; }).join('') + '</select></div>' +
@@ -1424,16 +1775,19 @@
               '<div class="field-group"><label>Email Login (Opsional)</label><input type="email" class="input" id="sn-email" /></div>' +
               '<div class="field-group"><label>No. WA Orang Tua (Fonnte)</label><input class="input" id="sn-wa" placeholder="62812..." /></div>' +
             '</div>' +
-            '<button type="submit" class="btn btn-primary w-full">Simpan &amp; Buat Kode Unik</button>' +
+            '<button type="submit" class="btn btn-primary w-full">Simpan &amp; Terbitkan Kode Unik</button>' +
           '</form>'
         );
+        $('#btn-sn-regen').addEventListener('click', function () { $('#sn-kode').value = generateClientKode('SNT'); });
         $('#form-snt').addEventListener('submit', async function (e) {
           e.preventDefault();
           var r = await window.IQRA_API.T('users.save', {
             role: 'SANTRI_ORANG_TUA', nama: $('#sn-nama').value, jenjang: $('#sn-jenjang').value,
+            kode_unik: $('#sn-kode').value.trim(),
             kelas_ids: $('#sn-kls').value, email: $('#sn-email').value, no_wa_ortu: $('#sn-wa').value
           }, { sesudah: [['users.list', {}]] });
           if (r.success) { toast('Santri ditambahkan! Kode Login: ' + r.data.kode_unik, 'success'); closeModal(); renderManajemenPage(); }
+          else toast(r.message || 'Gagal menambahkan santri.', 'error');
         });
       });
     }
@@ -1562,12 +1916,16 @@
       '</div>'
     );
 
+    var santriOptsHtml = santriList.length
+      ? santriList.map(function (s) { return '<option value="' + esc(s.id) + '" ' + (s.id === state.selectedSantriId ? 'selected' : '') + '>' + esc(s.nama) + '</option>'; }).join('')
+      : '<option value="">-- Belum ada data santri aktif --</option>';
+
     var leftFormHtml = isUjian ? (
       '<form id="form-setoran" class="card form-stack">' +
         '<div class="card-head"><h2>Form Penilaian Khusus Ujian Tahfidz</h2><span class="badge badge-emerald">Otomatis Masuk Rapor</span></div>' +
         '<div class="form-grid-2">' +
           '<div class="field-group"><label>Santri Peserta Ujian</label><select class="select" id="st-santri" required>' +
-            santriList.map(function (s) { return '<option value="' + esc(s.id) + '" ' + (s.id === state.selectedSantriId ? 'selected' : '') + '>' + esc(s.nama) + '</option>'; }).join('') +
+            santriOptsHtml +
           '</select></div>' +
           '<div class="field-group"><label>Jenis Ujian Resmi</label><select class="select" id="st-jenis">' +
             '<option selected>Tasmi\' / Ujian Juz</option>' +
@@ -1611,7 +1969,7 @@
       '<form id="form-setoran" class="card form-stack">' +
         '<div class="form-grid-2">' +
           '<div class="field-group"><label>Pilih Santri</label><select class="select" id="st-santri" required>' +
-            santriList.map(function (s) { return '<option value="' + esc(s.id) + '" ' + (s.id === state.selectedSantriId ? 'selected' : '') + '>' + esc(s.nama) + '</option>'; }).join('') +
+            santriOptsHtml +
           '</select></div>' +
           '<div class="field-group"><label>Jenis Setoran</label><select class="select" id="st-jenis">' +
             '<option ' + (state.setoranTab === 'harian' ? 'selected' : '') + '>Ziyadah</option>' +
@@ -1648,6 +2006,19 @@
       '</form>'
     );
 
+    var ujianLauncherHtml =
+      '<div class="card form-stack" style="text-align:center;padding:32px 20px">' +
+        '<div style="max-width:560px;margin:0 auto">' +
+          '<span class="badge ' + (hasLiveExam ? 'badge-emerald' : 'badge-gold') + '">' + (hasLiveExam ? 'Sesi Countdown Sedang Aktif' : 'Ruang Ujian Pop-Up Tersinkron') + '</span>' +
+          '<h2 style="margin:12px 0 8px">Mode Ujian &amp; Penilaian Tasmi\' Terpadu</h2>' +
+          '<p class="text-muted" style="margin:0 0 18px">Saat Mode Ujian dipilih, ruang penilaian otomatis terbuka dalam tampilan Pop-Up terfokus beserta Countdown Ujian, Mini-Game Acak Surah, Predikat Otomatis, dan sinkronisasi langsung ke Rapor Santri.</p>' +
+          '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-primary btn-lg" id="btn-open-exam-modal">Buka Pop-Up Ruang Ujian Sekarang</button>' +
+            '<button type="button" class="btn btn-outline" id="btn-back-harian">Kembali ke Setoran Harian</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
     root.innerHTML =
       '<div class="page-header"><div><h1>Input Setoran, Penilaian Harian &amp; Mode Ujian</h1><p>Pilih Juz untuk menyaring Surah &amp; rentang Ayat secara otomatis sesuai Mushaf Standar Utsmani.</p></div></div>' +
       '<div class="pill-group" style="margin-bottom:18px">' +
@@ -1656,9 +2027,30 @@
         '<button type="button" class="filter-pill ' + (state.setoranTab === 'ujian' ? 'active' : '') + '" data-stab="ujian">Mode Ujian (Form Ujian &amp; Countdown)</button>' +
         '<button type="button" class="filter-pill ' + (state.setoranTab === 'peer' ? 'active' : '') + '" data-stab="peer">Peer-to-Peer</button>' +
       '</div>' +
-      '<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>';
+      (isUjian ? ujianLauncherHtml : ('<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>'));
 
     $$('[data-stab]').forEach(function (b) { b.addEventListener('click', function () { state.setoranTab = b.getAttribute('data-stab'); renderSetoranPage(); }); });
+    if ($('#btn-back-harian')) $('#btn-back-harian').addEventListener('click', function () { state.setoranTab = 'harian'; renderSetoranPage(); });
+
+    function launchExamPopup() {
+      if (state.examTimerId) { clearInterval(state.examTimerId); state.examTimerId = null; }
+      openModal(
+        'Ruang Ujian Tahfidz Resmi — Tersinkron Rapor & Countdown',
+        '<div id="ujian-popup-saved-banner" class="hidden" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);font-size:13px;font-weight:600"></div>' +
+        '<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>',
+        'exam-xl'
+      );
+      state.examModalTimerActive = true;
+      bindSetoranWorkspace();
+    }
+    if (isUjian && $('#btn-open-exam-modal')) {
+      $('#btn-open-exam-modal').addEventListener('click', launchExamPopup);
+      launchExamPopup();
+      return;
+    }
+    bindSetoranWorkspace();
+
+    function bindSetoranWorkspace() {
 
     // Smart Mushaf Sync (Harian / Penilaian / Peer)
     var currentJuzSurahs = [];
@@ -1970,6 +2362,10 @@
       e.preventDefault();
       var computedScore = recalc();
       var santriIdVal = $('#st-santri').value;
+      if (!santriIdVal) {
+        toast('Belum ada santri yang dipilih.', 'warning');
+        return;
+      }
       var sesList = [['dash.data', {}], ['leaderboard.list', {}]];
       if (isUjian) sesList.push(['progres.detail', { santri_id: santriIdVal }]);
 
@@ -2005,9 +2401,20 @@
         catatan_guru: $('#st-note').value, durasi_detik: state.examTimerSec,
         is_peer: state.setoranTab === 'peer', kirim_wa: $('#st-wa').checked
       }, { sesudah: sesList });
-      if (res.success) toast((isUjian ? 'Nilai Ujian masuk ke Rapor' : (isPenilaian ? 'Penilaian Harian' : 'Setoran')) + ' tersimpan dengan predikat ' + res.data.predikat, 'success');
-      else toast(res.message, 'error');
+      if (res.success) {
+        var msgOk = (isUjian ? 'Nilai Ujian masuk ke Rapor' : (isPenilaian ? 'Penilaian Harian' : 'Setoran')) + ' tersimpan dengan predikat ' + res.data.predikat;
+        toast(msgOk, 'success');
+        if (isUjian && $('#ujian-popup-saved-banner')) {
+          var sOpt = $('#st-santri').selectedOptions && $('#st-santri').selectedOptions[0];
+          var sNama = sOpt ? sOpt.textContent : 'Santri';
+          $('#ujian-popup-saved-banner').classList.remove('hidden');
+          $('#ujian-popup-saved-banner').innerHTML = '&#10004; Nilai Ujian <strong>' + esc(sNama) + '</strong> (' + esc(submitS1) + ' ayat ' + esc($('#st-ayat-awal').value + '-' + $('#st-ayat-akhir').value) + ') &rarr; Skor <strong>' + computedScore + ' (' + esc(res.data.predikat) + ')</strong> telah tersimpan &amp; tersinkron ke Rapor!';
+        }
+      } else {
+        toast(res.message, 'error');
+      }
     });
+    }
   }
 
   // =========================================================================
@@ -2894,6 +3301,14 @@
 
     var allItems = d.items || [];
     var classes = d.classes || [];
+    var hasServerLbCfg = Boolean(d.lb_config && (d.lb_config.page_title || d.lb_config.arena_brand));
+    if (hasServerLbCfg) saveLbTextCache(d.lb_config);
+    var lbCfg = d.lb_config || loadLbTextCache() || {};
+    var lbTitle = lbCfg.page_title || 'Leaderboard Santri Berprestasi';
+    var lbDesc = lbCfg.page_desc || (isSuperAdmin ? 'Anda dapat mengatur visibilitas & tulisan Leaderboard untuk seluruh akun lembaga.' : 'Mode Lihat Saja (Read-Only) — Apresiasi capaian santri lintas jenjang dan halaqah.');
+    var lbTop = lbCfg.arena_top || 'TOP 12';
+    var lbBrand = lbCfg.arena_brand || 'IQRA CHAMPIONS';
+    var lbBadge = lbCfg.arena_badge || 'Nilai & Capaian Juz Terbaik';
     var jenjangs = [];
     allItems.forEach(function (it) {
       if (it.jenjang && jenjangs.indexOf(it.jenjang) === -1) jenjangs.push(it.jenjang);
@@ -2901,11 +3316,12 @@
 
     root.innerHTML =
       '<div class="page-header">' +
-        '<div><h1>Leaderboard Santri Berprestasi</h1><p>' +
-          (isSuperAdmin ? 'Anda dapat mengatur visibilitas Leaderboard untuk seluruh akun lembaga.' : 'Mode Lihat Saja (Read-Only) — Apresiasi capaian santri lintas jenjang dan halaqah.') +
-        '</p></div>' +
+        '<div><h1 id="lb-page-title">' + esc(lbTitle) + '</h1><p id="lb-page-desc">' + esc(lbDesc) + '</p></div>' +
         (isSuperAdmin
-          ? '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;background:var(--surface);padding:8px 14px;border-radius:10px;border:1px solid var(--border)"><input type="checkbox" id="lb-admin-toggle" ' + (d.aktif ? 'checked' : '') + ' /> Tampilkan Leaderboard ke Santri &amp; Pengajar</label>'
+          ? '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+              '<button type="button" class="btn btn-outline btn-sm" id="btn-edit-lb-text">Edit Tulisan Leaderboard</button>' +
+              '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;background:var(--surface);padding:8px 14px;border-radius:10px;border:1px solid var(--border)"><input type="checkbox" id="lb-admin-toggle" ' + (d.aktif ? 'checked' : '') + ' /> Tampilkan Leaderboard</label>' +
+            '</div>'
           : '<span class="badge badge-gold">Read-Only</span>') +
       '</div>' +
       '<div class="pill-group" style="margin-bottom:18px;align-items:center">' +
@@ -2917,11 +3333,31 @@
       '</div>' +
       '<div class="lb-arena">' +
         '<div class="lb-arena-header">' +
-          '<div class="lb-arena-title"><span class="lb-arena-topnum">TOP 12</span><span class="lb-arena-brand">IQRA CHAMPIONS</span></div>' +
-          '<span class="badge badge-gold">Nilai &amp; Capaian Juz Terbaik</span>' +
+          '<div class="lb-arena-title"><span id="lb-arena-top" class="lb-arena-topnum">' + esc(lbTop) + '</span><span id="lb-arena-brand" class="lb-arena-brand">' + esc(lbBrand) + '</span></div>' +
+          '<span id="lb-arena-badge" class="badge badge-gold">' + esc(lbBadge) + '</span>' +
         '</div>' +
         '<div id="lb-cards-slot" class="lb-champions-grid"></div>' +
       '</div>';
+
+    if (!hasServerLbCfg && isSuperAdmin) {
+      window.IQRA_API.Q('settings.get', {}).then(function (sRes) {
+        if (!sRes || !sRes.success || !sRes.data || !sRes.data.config) return;
+        var c = sRes.data.config;
+        var syncedLb = {
+          page_title: c.LB_PAGE_TITLE || lbTitle,
+          page_desc: c.LB_PAGE_DESC || lbDesc,
+          arena_top: c.LB_ARENA_TOP || lbTop,
+          arena_brand: c.LB_ARENA_BRAND || lbBrand,
+          arena_badge: c.LB_ARENA_BADGE || lbBadge
+        };
+        saveLbTextCache(syncedLb);
+        if ($('#lb-page-title')) $('#lb-page-title').textContent = syncedLb.page_title;
+        if ($('#lb-page-desc')) $('#lb-page-desc').textContent = syncedLb.page_desc;
+        if ($('#lb-arena-top')) $('#lb-arena-top').textContent = syncedLb.arena_top;
+        if ($('#lb-arena-brand')) $('#lb-arena-brand').textContent = syncedLb.arena_brand;
+        if ($('#lb-arena-badge')) $('#lb-arena-badge').textContent = syncedLb.arena_badge;
+      });
+    }
 
     var selJenjang = 'ALL';
     var selKelas = 'ALL';
@@ -2981,6 +3417,55 @@
           LEADERBOARD_AKTIF: e.target.checked ? 'TRUE' : 'FALSE'
         }, { sesudah: [['leaderboard.list', {}], ['dash.data', {}], ['landing.public', {}]] });
         if (r.success) toast('Status Leaderboard diperbarui.', 'success');
+      });
+    }
+    if (isSuperAdmin && $('#btn-edit-lb-text')) {
+      $('#btn-edit-lb-text').addEventListener('click', function () {
+        openModal('Edit Tulisan & Header Leaderboard',
+          '<form id="form-lb-text" class="form-stack">' +
+            '<div class="field-group"><label>Judul Halaman Leaderboard</label><input class="input" id="lbc-title" required value="' + esc(lbTitle) + '" /></div>' +
+            '<div class="field-group"><label>Deskripsi / Subjudul</label><textarea class="textarea" id="lbc-desc">' + esc(lbDesc) + '</textarea></div>' +
+            '<div class="form-grid-3">' +
+              '<div class="field-group"><label>Label Angka (Kiri)</label><input class="input" id="lbc-top" value="' + esc(lbTop) + '" /></div>' +
+              '<div class="field-group"><label>Judul Utama Arena</label><input class="input" id="lbc-brand" value="' + esc(lbBrand) + '" /></div>' +
+              '<div class="field-group"><label>Lencana Kanan</label><input class="input" id="lbc-badge" value="' + esc(lbBadge) + '" /></div>' +
+            '</div>' +
+            '<button type="submit" class="btn btn-primary w-full">Simpan Tulisan Leaderboard</button>' +
+          '</form>'
+        );
+        $('#form-lb-text').addEventListener('submit', async function (e) {
+          e.preventDefault();
+          var subBtn = $('#form-lb-text button[type="submit"]');
+          var origTxt = subBtn ? subBtn.textContent : '';
+          if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Menyimpan...'; }
+          var newLb = {
+            page_title: $('#lbc-title').value.trim() || 'Leaderboard Santri Berprestasi',
+            page_desc: $('#lbc-desc').value.trim(),
+            arena_top: $('#lbc-top').value.trim() || 'TOP 12',
+            arena_brand: $('#lbc-brand').value.trim() || 'IQRA CHAMPIONS',
+            arena_badge: $('#lbc-badge').value.trim() || 'Nilai & Capaian Juz Terbaik'
+          };
+          try {
+            var r = await window.IQRA_API.T('settings.save', {
+              LB_PAGE_TITLE: newLb.page_title,
+              LB_PAGE_DESC: newLb.page_desc,
+              LB_ARENA_TOP: newLb.arena_top,
+              LB_ARENA_BRAND: newLb.arena_brand,
+              LB_ARENA_BADGE: newLb.arena_badge
+            }, { sesudah: [['leaderboard.list', {}], ['settings.get', {}], ['landing.public', {}]] });
+            if (r.success) {
+              saveLbTextCache(newLb);
+              await window.IQRA_API.Q('leaderboard.list', {}, { paksa: true });
+              toast('Tulisan Leaderboard berhasil disimpan permanen!', 'success');
+              closeModal();
+              renderLeaderboardPage();
+            } else {
+              toast(r.message || 'Gagal menyimpan tulisan Leaderboard.', 'error');
+            }
+          } finally {
+            if (subBtn) { subBtn.disabled = false; subBtn.textContent = origTxt; }
+          }
+        });
       });
     }
   }
@@ -3085,6 +3570,7 @@
     var lRes = await window.IQRA_API.Q('landing.public', {});
     var uRes = await window.IQRA_API.Q('users.list', { role: 'SANTRI_ORANG_TUA' });
     var cRes = await window.IQRA_API.Q('kelas.list', {});
+    var dbRes = state.settingsTab === 'keamanan' ? await window.IQRA_API.Q('db.status', {}) : null;
     if (!sRes.success) { renderForbidden(sRes.message); return; }
 
     var cfg = sRes.data.config;
@@ -3265,7 +3751,7 @@
                       : '<div style="width:46px;height:56px;border-radius:6px;background:var(--primary);color:#fde68a;display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0">' + initials(it.nama) + '</div>') +
                     '<div style="min-width:0">' +
                       '<strong>#' + (idx + 1) + ' ' + esc(it.nama) + '</strong>' +
-                      '<p style="margin:2px 0 0;font-size:12px">' + esc(it.asal || '-') + ' &bull; <strong>' + esc(it.hafalan || '-') + '</strong></p>' +
+                      '<p style="margin:2px 0 0;font-size:12px">' + esc(it.asal || '-') + ' &bull; <strong>' + esc(it.hafalan || it.jumlah_hafalan || '-') + '</strong></p>' +
                       (it.prestasi ? '<small style="color:var(--accent);font-weight:600">' + esc(it.prestasi) + '</small>' : '') +
                     '</div>' +
                   '</div>' +
@@ -3301,6 +3787,22 @@
                 '<button type="button" class="btn btn-primary btn-sm" id="btn-save-gcid">Simpan Client ID</button>' +
                 '<button type="button" class="btn btn-outline-danger btn-sm" id="btn-del-gcid">Hapus Client ID</button>' +
               '</div>' +
+            '</div>' +
+            '<div class="card form-stack">' +
+              '<div class="card-head"><h2>Pemisahan Database Spreadsheet (4 File Terpisah)</h2><span class="badge ' + ((dbRes && dbRes.success && dbRes.data.mode === 'terpisah') ? 'badge-emerald' : 'badge-amber') + '">' + ((dbRes && dbRes.success && dbRes.data.mode === 'terpisah') ? '4 Database Terpisah Aktif' : 'Mode 1 File Gabungan') + '</span></div>' +
+              '<p class="text-muted" style="margin:0;font-size:12.5px">Pisahkan database secara otomatis agar beban baca/tulis jauh lebih ringan saat santri dan pengajar bertambah: <strong>Database Utama</strong>, <strong>Database Pengajar</strong>, <strong>Database Santri &amp; Rapor</strong>, serta <strong>Database Hafalan &amp; Ujian</strong>.</p>' +
+              '<div class="feed-list">' +
+                ((dbRes && dbRes.success && dbRes.data.shards) ? dbRes.data.shards.map(function (sh) {
+                  return '<div class="feed-item" style="align-items:center">' +
+                    '<div style="min-width:0"><strong>' + esc(sh.nama) + '</strong><p style="margin:2px 0 0;font-size:11.5px">Tabel: <code>' + esc((sh.sheets || []).join(', ')) + '</code></p></div>' +
+                    '<div style="display:flex;gap:6px;align-items:center;flex-shrink:0">' +
+                      '<span class="badge ' + (sh.aktif ? 'badge-emerald' : 'badge-amber') + '">' + (sh.aktif ? 'Aktif' : 'Belum Dipisah') + '</span>' +
+                      (sh.url ? '<a class="btn btn-outline btn-sm" href="' + esc(sh.url) + '" target="_blank" rel="noopener">Buka Sheet</a>' : '') +
+                    '</div>' +
+                  '</div>';
+                }).join('') : '') +
+              '</div>' +
+              '<div><button type="button" class="btn btn-primary btn-sm" id="btn-split-db">' + ((dbRes && dbRes.success && dbRes.data.mode === 'terpisah') ? 'Sinkronkan Ulang 4 Database' : 'Pisahkan Database ke 4 Spreadsheet Sekarang') + '</button></div>' +
             '</div>' +
             '<div class="card form-stack">' +
               '<div class="card-head"><h2>Keamanan Script Properties</h2><span class="badge badge-emerald">Terproteksi</span></div>' +
@@ -3365,17 +3867,45 @@
       $('#cfg-hero-bright').addEventListener('input', function (e) { syncHeroPreview(e.target.value); });
       $('#form-cfg').addEventListener('submit', async function (e) {
         e.preventDefault();
-        var jenjangStr = $$('input[name="cfg_jenjang"]:checked').map(function (c) { return c.value; }).join(',');
-        var r = await window.IQRA_API.T('settings.save', {
-          NAMA_LEMBAGA: $('#cfg-nama').value, TIPE_LEMBAGA: $('#cfg-tipe').value, JENJANG_AKTIF: jenjangStr,
-          LOGO_LEMBAGA: upLogo, HERO_BG_URL: upHeroBg, HERO_BRIGHTNESS: $('#cfg-hero-bright').value,
-          HERO_TITLE: $('#cfg-ht').value, HERO_HIGHLIGHT: $('#cfg-hh').value,
-          HERO_SUBTITLE: $('#cfg-hs').value, TENTANG_LEMBAGA: $('#cfg-tentang').value,
-          TELEPON: $('#cfg-tel').value, EMAIL: $('#cfg-em').value, ALAMAT: $('#cfg-al').value,
-          PESAN_NOTIF_UJIAN: $('#cfg-exam-msg').value,
-          LEADERBOARD_AKTIF: $('#cfg-lb').checked ? 'TRUE' : 'FALSE'
-        }, { sesudah: [['landing.public', {}], ['leaderboard.list', {}], ['dash.data', {}]] });
-        if (r.success) { toast('Perubahan Landing Page & lembaga tersimpan!', 'success'); loadLanding(); }
+        var subBtn = $('#form-cfg button[type="submit"]');
+        var origText = subBtn ? subBtn.textContent : '';
+        if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Menyimpan Perubahan...'; }
+        try {
+          var finalLogo = upLogo;
+          var finalHeroBg = upHeroBg;
+          if (window.IQRA_API.isLiveMode()) {
+            if (finalLogo && finalLogo.indexOf('data:image/') === 0) {
+              finalLogo = await persistMediaFile(finalLogo, 'logo', 'logo_' + Date.now() + '.jpg');
+              upLogo = finalLogo;
+            }
+            if (finalHeroBg && finalHeroBg.indexOf('data:image/') === 0) {
+              finalHeroBg = await persistMediaFile(finalHeroBg, 'logo', 'hero_' + Date.now() + '.jpg');
+              upHeroBg = finalHeroBg;
+            }
+          }
+          var jenjangStr = $$('input[name="cfg_jenjang"]:checked').map(function (c) { return c.value; }).join(',');
+          var r = await window.IQRA_API.T('settings.save', {
+            NAMA_LEMBAGA: $('#cfg-nama').value, TIPE_LEMBAGA: $('#cfg-tipe').value, JENJANG_AKTIF: jenjangStr,
+            LOGO_LEMBAGA: finalLogo, HERO_BG_URL: finalHeroBg, HERO_BRIGHTNESS: $('#cfg-hero-bright').value,
+            HERO_TITLE: $('#cfg-ht').value, HERO_HIGHLIGHT: $('#cfg-hh').value,
+            HERO_SUBTITLE: $('#cfg-hs').value, TENTANG_LEMBAGA: $('#cfg-tentang').value,
+            TELEPON: $('#cfg-tel').value, EMAIL: $('#cfg-em').value, ALAMAT: $('#cfg-al').value,
+            PESAN_NOTIF_UJIAN: $('#cfg-exam-msg').value,
+            LEADERBOARD_AKTIF: $('#cfg-lb').checked ? 'TRUE' : 'FALSE'
+          }, { sesudah: [['landing.public', {}], ['leaderboard.list', {}], ['dash.data', {}]] });
+          if (r.success) {
+            if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) {
+              applyBranding(r.sesudah[0].data);
+              saveLandingCache(r.sesudah[0].data);
+            }
+            toast('Perubahan Landing Page & lembaga tersimpan permanen!', 'success');
+            loadLanding(true);
+          } else {
+            toast(r.message || 'Gagal menyimpan perubahan Landing Page.', 'error');
+          }
+        } finally {
+          if (subBtn) { subBtn.disabled = false; subBtn.textContent = origText; }
+        }
       });
     } else if (state.settingsTab === 'palet') {
       var chosenPreset = cfg.THEME_PRESET || 'emerald-gold';
@@ -3469,17 +3999,30 @@
       });
 
       $('#btn-save-pal').addEventListener('click', async function () {
+        var finalRef = upRefImg;
+        if (finalRef && finalRef.indexOf('data:image/') === 0 && window.IQRA_API.isLiveMode()) {
+          finalRef = await persistMediaFile(finalRef, 'logo', 'ref_ui_' + Date.now() + '.jpg');
+          upRefImg = finalRef;
+        }
         var patch = {
           THEME_PRESET: chosenPreset,
           THEME_PRIMARY: $('#pal-pri').value,
           THEME_SECONDARY: $('#pal-sec').value,
           THEME_ACCENT: $('#pal-acc').value,
           THEME_RADIUS: chosenRadius,
-          UI_REF_IMAGE: upRefImg
+          UI_REF_IMAGE: finalRef
         };
         applyPalette(patch);
         var r = await window.IQRA_API.T('settings.save', patch, { sesudah: [['landing.public', {}]] });
-        if (r.success) toast('Desain & palet warna global diterapkan ke seluruh aplikasi!', 'success');
+        if (r.success) {
+          if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) {
+            applyBranding(r.sesudah[0].data);
+            saveLandingCache(r.sesudah[0].data);
+          }
+          toast('Desain & palet warna global diterapkan ke seluruh aplikasi!', 'success');
+        } else {
+          toast(r.message || 'Gagal menyimpan palet warna.', 'error');
+        }
       });
 
       $('#btn-reset-pal').addEventListener('click', async function () {
@@ -3503,15 +4046,35 @@
       $('#gal-file').addEventListener('change', async function (e) { if (e.target.files[0]) galFoto = await readAndCompressImage(e.target.files[0], 1000, 0.8); });
       $('#form-galeri').addEventListener('submit', async function (e) {
         e.preventDefault();
+        var finalGal = galFoto;
+        if (finalGal && finalGal.indexOf('data:image/') === 0 && window.IQRA_API.isLiveMode()) {
+          finalGal = await persistMediaFile(finalGal, 'galeri', 'galeri_' + Date.now() + '.jpg');
+        }
         var r = await window.IQRA_API.T('galeri.save', {
-          judul: $('#gal-judul').value, tanggal: $('#gal-tgl').value, keterangan: $('#gal-ket').value, foto_url: galFoto
+          judul: $('#gal-judul').value, tanggal: $('#gal-tgl').value, keterangan: $('#gal-ket').value, foto_url: finalGal
         }, { sesudah: [['landing.public', {}]] });
-        if (r.success) { toast('Foto kegiatan ditambahkan ke Landing Page.', 'success'); renderPengaturanPage(); }
+        if (r.success) {
+          if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) {
+            applyBranding(r.sesudah[0].data);
+            saveLandingCache(r.sesudah[0].data);
+          }
+          toast('Foto kegiatan ditambahkan ke Landing Page.', 'success');
+          renderPengaturanPage();
+        } else {
+          toast(r.message || 'Gagal mengunggah foto kegiatan.', 'error');
+        }
       });
       $$('[data-del-gal]').forEach(function (b) {
         b.addEventListener('click', async function () {
           var r = await window.IQRA_API.T('galeri.delete', { id: b.getAttribute('data-del-gal') }, { sesudah: [['landing.public', {}]] });
-          if (r.success) { toast('Foto galeri dihapus.', 'info'); renderPengaturanPage(); }
+          if (r.success) {
+            if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) {
+              applyBranding(r.sesudah[0].data);
+              saveLandingCache(r.sesudah[0].data);
+            }
+            toast('Foto galeri dihapus.', 'info');
+            renderPengaturanPage();
+          }
         });
       });
     } else if (state.settingsTab === 'fonnte') {
@@ -3580,7 +4143,10 @@
         }, extraPatch || {});
         var r = await window.IQRA_API.T('settings.save', payload, { sesudah: [['landing.public', {}]] });
         if (r.success) {
-          if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) applyBranding(r.sesudah[0].data);
+          if (r.sesudah && r.sesudah[0] && r.sesudah[0].ok) {
+            applyBranding(r.sesudah[0].data);
+            saveLandingCache(r.sesudah[0].data);
+          }
           toast(okMsg || 'Leaderboard Hall of Fame diperbarui!', 'success');
           renderPengaturanPage();
         } else {
@@ -3590,6 +4156,7 @@
 
       function openHofItemModal(editIdx) {
         var cur = editIdx != null ? hofItems[editIdx] : null;
+        var curHaf = cur ? (cur.hafalan || cur.jumlah_hafalan || '') : '';
         openModal(cur ? 'Edit Santri Berprestasi (Landing Page)' : 'Tambah Santri Berprestasi (Landing Page)',
           '<form id="form-hof-item" class="form-stack">' +
             '<div class="form-grid-2">' +
@@ -3597,7 +4164,7 @@
               '<div class="field-group"><label>Asal / Kelas / Daerah</label><input class="input" id="hi-asal" value="' + esc(cur ? cur.asal : '') + '" placeholder="Contoh: Halaqah Abu Bakar &bull; Yogyakarta" /></div>' +
             '</div>' +
             '<div class="form-grid-2">' +
-              '<div class="field-group"><label>Jumlah Hafalan</label><input class="input" id="hi-haf" required value="' + esc(cur ? cur.hafalan : '') + '" placeholder="Contoh: 15 Juz Mutqin" /></div>' +
+              '<div class="field-group"><label>Jumlah Hafalan</label><input class="input" id="hi-haf" required value="' + esc(curHaf) + '" placeholder="Contoh: 15 Juz Mutqin" /></div>' +
               '<div class="field-group"><label>Predikat / Prestasi / Lencana</label><input class="input" id="hi-pres" value="' + esc(cur ? cur.prestasi : '') + '" placeholder="Contoh: Juara 1 MHQ Nasional &bull; Mumtaz" /></div>' +
             '</div>' +
             '<div class="field-group"><label>Upload Foto Portrait Santri (JPG/PNG, Disarankan Rasio 3:4)</label><input type="file" id="hi-foto" accept="image/*" class="input" /></div>' +
@@ -3613,11 +4180,13 @@
           var finalFoto = fotoUrl && fotoUrl.indexOf('data:') === 0 && window.IQRA_API.isLiveMode()
             ? await persistMediaFile(fotoUrl, 'logo', 'hof_' + Date.now() + '.jpg')
             : fotoUrl;
+          var hafVal = $('#hi-haf').value.trim();
           var itemObj = {
             id: cur ? cur.id : ('HOF-' + Date.now()),
             nama: $('#hi-nama').value.trim(),
             asal: $('#hi-asal').value.trim(),
-            hafalan: $('#hi-haf').value.trim(),
+            hafalan: hafVal,
+            jumlah_hafalan: hafVal,
             prestasi: $('#hi-pres').value.trim(),
             foto_url: finalFoto
           };
@@ -3670,6 +4239,40 @@
         });
       });
     } else {
+      if ($('#btn-split-db')) {
+        $('#btn-split-db').addEventListener('click', function () {
+          openModal('Konfirmasi Pemisahan Database (4 Spreadsheet)',
+            '<div class="form-stack">' +
+              '<p style="margin:0">Sistem akan memisahkan data ke <strong>4 file Google Spreadsheet</strong> di dalam folder Drive IQRA agar aplikasi jauh lebih cepat &amp; ringan saat data santri membesar:</p>' +
+              '<ul style="margin:0;padding-left:18px;font-size:13px">' +
+                '<li><strong>Database Utama:</strong> Config Lembaga, Admin, Kelas, Kalender, Galeri, Template WA</li>' +
+                '<li><strong>Database Pengajar:</strong> Akun &amp; profil Ustadz/Ustadzah</li>' +
+                '<li><strong>Database Santri:</strong> Akun Santri/Wali, Data Rapor, dan Sertifikat</li>' +
+                '<li><strong>Database Hafalan &amp; Ujian:</strong> Setoran, Hafalan Orang Tua, Pembinaan, Muraja\'ah, Ujian</li>' +
+              '</ul>' +
+              '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">' +
+                '<button type="button" class="btn btn-outline" id="btn-cancel-split">Batal</button>' +
+                '<button type="button" class="btn btn-primary" id="btn-confirm-split">Ya, Pisahkan Sekarang</button>' +
+              '</div>' +
+            '</div>'
+          );
+          $('#btn-cancel-split').addEventListener('click', closeModal);
+          $('#btn-confirm-split').addEventListener('click', async function () {
+            var btn = $('#btn-confirm-split');
+            btn.disabled = true; btn.textContent = 'Memproses Pemisahan Database...';
+            var r = await window.IQRA_API.T('db.split', {}, {
+              sesudah: [['db.status', {}], ['users.list', {}], ['santri.dir', {}], ['landing.public', {}]]
+            });
+            closeModal();
+            if (r.success) {
+              toast('Database berhasil dipisahkan menjadi 4 Spreadsheet khusus!', 'success');
+              renderPengaturanPage();
+            } else {
+              toast(r.message || 'Gagal memisahkan database.', 'error');
+            }
+          });
+        });
+      }
       if ($('#btn-copy-origin')) {
         $('#btn-copy-origin').addEventListener('click', function () {
           var v = $('#oauth-origin-val').value;
@@ -3849,7 +4452,7 @@
         '</div>'
       );
     }
-    ['#btn-install-pwa', '#btn-install-pwa-mobile', '#btn-install-pwa-hero'].forEach(function (sel) {
+    ['#btn-install-pwa', '#btn-install-pwa-mobile', '#btn-install-pwa-hero', '#btn-install-pwa-sidebar'].forEach(function (sel) {
       var btn = $(sel);
       if (btn) btn.addEventListener('click', handleInstallPwa);
     });
