@@ -548,6 +548,14 @@
       return localOk({ count: added.length, items: added });
     }
 
+    if (action === 'users.seedDemo') {
+      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin.');
+      var demoAccounts = db.users.filter(function (u) { return u.role !== 'SUPER_ADMIN'; }).slice(0, 6).map(function (u) {
+        return { nama: u.nama, role: u.role, kode_unik: u.kode_unik, email: u.email, status: 'Aktif (Simulasi)' };
+      });
+      return localOk({ seeded: true, accounts: demoAccounts });
+    }
+
     if (action === 'santri.dir') {
       var alwS = allowedKelasFor(user);
       var classesOut = db.classes.map(function (c) {
@@ -580,6 +588,10 @@
 
     if (action === 'setoran.save') {
       if (user.role === 'SANTRI_ORANG_TUA') return localErr('FORBIDDEN', 'Akses ditolak.');
+      if (window.validateQuranInput) {
+        var vq = window.validateQuranInput(data.juz, data.surah_no || data.surah_awal || data.surah, data.ayat_awal, data.ayat_akhir);
+        if (!vq.ok) return localErr('VALIDATION', vq.message);
+      }
       var skor = Number(data.skor_akhir || 0);
       if (data.mode_penilaian === 'lengkap') {
         skor = Math.round((Number(data.nilai_hafalan) + Number(data.nilai_tajwid) + Number(data.nilai_kelancaran) + Number(data.nilai_adab)) / 4);

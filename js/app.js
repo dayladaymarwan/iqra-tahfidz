@@ -37,6 +37,8 @@
     examTimerSec: 0,
     examTimerId: null,
     syncCountdownId: null,
+    examLocked: false,
+    mushafShowId: true,
     examTiles: [],
     chartInstance: null,
     landingData: null,
@@ -81,7 +83,49 @@
     $('#modal-root').classList.remove('hidden');
   }
 
-  function closeModal() {
+  function setExamLock(locked) {
+    state.examLocked = Boolean(locked);
+    var clsBtn = $('#modal-close');
+    if (clsBtn) clsBtn.classList.toggle('hidden', state.examLocked);
+    var lkBar = $('#exam-lock-bar');
+    if (lkBar) {
+      lkBar.style.borderColor = state.examLocked ? '#dc2626' : 'rgba(245, 158, 11, 0.55)';
+      lkBar.style.background = state.examLocked ? 'rgba(220, 38, 38, 0.12)' : 'rgba(245, 158, 11, 0.14)';
+    }
+    var lkBadge = $('#exam-lock-status');
+    if (lkBadge) {
+      lkBadge.className = 'badge ' + (state.examLocked ? 'badge-red' : 'badge-amber');
+      lkBadge.textContent = state.examLocked ? 'TERKUNCI — Sedang Menguji Santri' : 'Belum Dikunci';
+    }
+    var lkBtn = $('#btn-uj-lock');
+    if (lkBtn) lkBtn.classList.toggle('hidden', state.examLocked);
+  }
+
+  function showQuranBlockModal(res) {
+    var msg = (res && res.message) || 'Nilai Juz atau Surah melebihi batas Al-Qur\'an (30 Juz, 114 Surah).';
+    toast(msg, 'error');
+    var modalRoot = $('#modal-root');
+    if (modalRoot && modalRoot.classList.contains('hidden')) {
+      openModal((res && res.title) || 'Pemblokiran Validasi Mushaf Al-Qur\'an',
+        '<div class="access-deny-pop">' +
+          '<div class="deny-icon-ring"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg></div>' +
+          '<strong style="font-size:16px">Input Melebihi Batas Pedoman Al-Qur\'an</strong>' +
+          '<p class="text-muted" style="margin:0">' + esc(msg) + '</p>' +
+          '<button type="button" class="btn btn-primary" id="btn-qblock-ok">Mengerti</button>' +
+        '</div>'
+      );
+      if ($('#btn-qblock-ok')) $('#btn-qblock-ok').addEventListener('click', function () { closeModal(true); });
+    }
+  }
+
+  function closeModal(forceUnlock) {
+    if (state.examLocked && !forceUnlock) {
+      toast('Mode Ujian sedang dikunci! Klik "Akhiri Ujian Santri & Simpan Nilai" untuk keluar.', 'warning');
+      return;
+    }
+    state.examLocked = false;
+    var clsBtn = $('#modal-close');
+    if (clsBtn) clsBtn.classList.remove('hidden');
     if (state.examModalTimerActive && state.examTimerId) {
       clearInterval(state.examTimerId);
       state.examTimerId = null;
@@ -371,6 +415,16 @@
       }
     }
     applyHeroBrightness(bright);
+    var mobCard = $('#lp-hero-mobile-card');
+    var mobImg = $('#lp-hero-mobile-img');
+    if (mobCard && mobImg) {
+      if (d.hero_bg_url) {
+        if (mobImg.getAttribute('src') !== d.hero_bg_url) mobImg.setAttribute('src', d.hero_bg_url);
+        mobCard.classList.remove('hidden');
+      } else {
+        mobCard.classList.add('hidden');
+      }
+    }
 
     if (d.logo_lembaga) {
       setImgNoFlicker($('#lp-inst-logo'), d.logo_lembaga, 'Logo ' + (d.nama_lembaga || ''), '');
@@ -1524,7 +1578,10 @@
     }
 
     root.innerHTML =
-      '<div class="page-header"><div><h1>Pengajar, Kelas &amp; Santri</h1><p>Buat akun Ustadz/Ustadzah beserta kelas ajar 1 semester, atur jenjang (TK/SD/SMP/SMA/Pesantren), dan kelola santri.</p></div></div>' +
+      '<div class="page-header">' +
+        '<div><h1>Pengajar, Kelas &amp; Santri</h1><p>Buat akun Ustadz/Ustadzah beserta kelas ajar 1 semester, atur jenjang (TK/SD/SMP/SMA/Pesantren), dan kelola santri.</p></div>' +
+        '<button type="button" class="btn btn-gold btn-sm" id="btn-seed-demo">+ Isi Data Simulasi (Dummy)</button>' +
+      '</div>' +
       '<div class="pill-group" style="margin-bottom:18px">' +
         '<button type="button" class="filter-pill ' + (state.manajemenTab === 'pengajar' ? 'active' : '') + '" data-mtab="pengajar">1. Akun Pengajar &amp; Penugasan Kelas</button>' +
         '<button type="button" class="filter-pill ' + (state.manajemenTab === 'kelas' ? 'active' : '') + '" data-mtab="kelas">2. Kelas &amp; Jenjang</button>' +
@@ -1533,6 +1590,37 @@
       '</div>' + tabBody;
 
     $$('[data-mtab]').forEach(function (b) { b.addEventListener('click', function () { state.manajemenTab = b.getAttribute('data-mtab'); renderManajemenPage(); }); });
+
+    if ($('#btn-seed-demo')) {
+      $('#btn-seed-demo').addEventListener('click', async function () {
+        var btn = $('#btn-seed-demo');
+        btn.disabled = true;
+        btn.textContent = 'Menyiapkan Data Simulasi...';
+        try {
+          var r = await window.IQRA_API.T('users.seedDemo', {}, { sesudah: [['users.list', {}], ['kelas.list', {}], ['santri.dir', {}], ['dash.data', {}], ['landing.public', {}]] });
+          if (r.success && r.data) {
+            var accs = r.data.accounts || [];
+            openModal('Data Simulasi Siap Digunakan',
+              '<div class="form-stack">' +
+                '<p style="margin:0;font-size:13px">Akun simulasi beserta kode unik login sudah siap digunakan untuk uji coba alur Pengajar, Santri/Ortu, Setoran, dan Rapor:</p>' +
+                '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Peran</th><th>Kode Unik Login</th><th>Status</th></tr></thead><tbody>' +
+                  accs.map(function (a) {
+                    return '<tr><td><strong>' + esc(a.nama) + '</strong></td><td>' + esc(a.role) + '</td><td><code>' + esc(a.kode_unik) + '</code></td><td><span class="badge badge-emerald">' + esc(a.status || 'Siap') + '</span></td></tr>';
+                  }).join('') +
+                '</tbody></table></div>' +
+                '<button type="button" class="btn btn-primary w-full" id="btn-demo-ok">Mengerti &amp; Muat Ulang Daftar</button>' +
+              '</div>'
+            );
+            if ($('#btn-demo-ok')) $('#btn-demo-ok').addEventListener('click', function () { closeModal(true); renderManajemenPage(); });
+          } else {
+            toast((r && r.message) || 'Gagal mengisi data simulasi.', 'error');
+          }
+        } finally {
+          btn.disabled = false;
+          btn.textContent = '+ Isi Data Simulasi (Dummy)';
+        }
+      });
+    }
 
     $$('[data-resolve-rst]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1929,10 +2017,18 @@
           '<div id="mg-grid" class="minigame-grid"></div>' +
           '<div id="mg-picked-box" class="hidden" style="background:var(--surface-alt);padding:10px 12px;border-radius:8px;border:1px solid var(--border)"></div>' +
         '</div>' +
+        '<div class="mushaf-pedoman-box" id="mushaf-pedoman-box">' +
+          '<div class="mushaf-pedoman-head"><strong style="font-size:13.5px">Pedoman Mushaf Al-Qur\'an (Rasm Utsmani)</strong><label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mushaf-show-id" ' + (state.mushafShowId ? 'checked' : '') + ' /> Terjemah</label></div>' +
+          '<div id="mushaf-pedoman-body" class="text-muted" style="font-size:12px">Memuat ayat pedoman...</div>' +
+        '</div>' +
       '</div>'
     ) : (
       '<div class="dash-col">' +
         '<div class="predicate-live-box"><span class="badge badge-gold">Predikat Otomatis</span><div class="predicate-score-big" id="live-score">96</div><strong id="live-pred">Mumtaz</strong><p id="live-ket" style="margin:4px 0 0;font-size:12px;color:#cbd5e1">Hafalan sempurna</p></div>' +
+        '<div class="mushaf-pedoman-box" id="mushaf-pedoman-box">' +
+          '<div class="mushaf-pedoman-head"><strong style="font-size:13.5px">Pedoman Mushaf Al-Qur\'an (Rasm Utsmani)</strong><label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mushaf-show-id" ' + (state.mushafShowId ? 'checked' : '') + ' /> Terjemah</label></div>' +
+          '<div id="mushaf-pedoman-body" class="text-muted" style="font-size:12px">Memuat ayat pedoman...</div>' +
+        '</div>' +
         '<div class="card"><div class="card-head"><h2>Timer Setoran</h2></div><div class="timer-display" id="exam-timer">00:00</div>' +
           '<div style="display:flex;gap:8px;margin-bottom:14px"><button type="button" class="btn btn-primary btn-sm" id="t-start">Mulai</button><button type="button" class="btn btn-outline btn-sm" id="t-pause">Jeda</button><button type="button" class="btn btn-ghost btn-sm" id="t-reset">Reset</button></div>' +
           '<div style="display:flex;gap:6px"><button type="button" class="btn btn-outline btn-sm" id="btn-rand-ayat">Cuplikan Acak</button></div>' +
@@ -2061,11 +2157,22 @@
       if (state.examTimerId) { clearInterval(state.examTimerId); state.examTimerId = null; }
       openModal(
         'Ruang Ujian Tahfidz Resmi — Tersinkron Rapor & Countdown',
-        '<div id="ujian-popup-saved-banner" class="hidden" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);font-size:13px;font-weight:600"></div>' +
+        '<div class="exam-lock-bar" id="exam-lock-bar">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<span id="exam-lock-status" class="badge badge-amber">Belum Dikunci</span>' +
+            '<span class="text-muted">Kunci sesi saat menguji santri agar tidak keluar sebelum Ustadz mengakhiri ujian.</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-outline btn-sm" id="btn-uj-lock">Kunci Sesi Ujian Santri</button>' +
+            '<button type="button" class="btn btn-danger btn-sm" id="btn-uj-finish-exit">Akhiri Ujian Santri &amp; Simpan Nilai</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="ujian-popup-saved-banner" class="hidden" style="margin-bottom:12px;padding:12px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);font-size:13px;font-weight:600"></div>' +
         '<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>',
         'exam-xl'
       );
       state.examModalTimerActive = true;
+      setExamLock(false);
       bindSetoranWorkspace();
     }
     if (isUjian && $('#btn-open-exam-modal')) {
@@ -2076,6 +2183,52 @@
     bindSetoranWorkspace();
 
     function bindSetoranWorkspace() {
+    var mushafRenderSeq = 0;
+    async function renderMushafPedoman() {
+      var bodyEl = $('#mushaf-pedoman-body');
+      if (!bodyEl) return;
+      var sObj = null;
+      if (isUjian && $('#uj-soal-surah')) {
+        var sNo = Number($('#uj-soal-surah').value || 78);
+        sObj = window.QURAN_SURAHS.find(function (s) { return s.no === sNo; });
+      } else if ($('#st-surah-awal')) {
+        var sName = $('#st-surah-awal').value;
+        sObj = window.QURAN_SURAHS.find(function (s) { return s.nama === sName; });
+      }
+      if (!sObj) { bodyEl.innerHTML = '<span class="text-muted">Pilih surah untuk melihat teks Al-Qur\'an Rasm Utsmani.</span>'; return; }
+      var a1 = Math.max(1, Number($('#st-ayat-awal') ? $('#st-ayat-awal').value : 1));
+      var a2 = Math.min(sObj.ayat, Math.max(a1, Number($('#st-ayat-akhir') ? $('#st-ayat-akhir').value : sObj.ayat)));
+      var mySeq = ++mushafRenderSeq;
+      bodyEl.innerHTML = '<div style="font-size:12px" class="text-muted">Memuat QS. ' + esc(sObj.nama) + ' ayat ' + a1 + '–' + a2 + ' sesuai pedoman Rasm Utsmani...</div>';
+      var verses = window.fetchSurahMushaf ? await window.fetchSurahMushaf(sObj.no) : null;
+      if (mySeq !== mushafRenderSeq) return;
+      if (!verses || !verses.length) {
+        bodyEl.innerHTML = '<div style="font-size:12px"><strong>QS. ' + sObj.no + '. ' + esc(sObj.nama) + ' (' + esc(sObj.arab) + ')</strong> &bull; Ayat ' + a1 + '–' + a2 + ' (Total ' + sObj.ayat + ' ayat).<br/><span class="text-muted">Teks ayat lengkap membutuhkan koneksi internet saat pertama kali membuka surah ini.</span></div>';
+        return;
+      }
+      var slice = verses.filter(function (v) { return v.no >= a1 && v.no <= a2; });
+      var showId = state.mushafShowId !== false;
+      var bismillah = (sObj.no !== 1 && sObj.no !== 9 && a1 === 1)
+        ? '<div class="mushaf-bismillah" dir="rtl" lang="ar">بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ</div>' : '';
+      bodyEl.innerHTML =
+        '<div style="font-size:12px;margin-bottom:8px;color:var(--text-muted)"><strong>QS. ' + sObj.no + '. ' + esc(sObj.nama) + ' (' + esc(sObj.arab) + ')</strong> &bull; Juz ' + (sObj.juz || '-') + ' &bull; Ayat ' + a1 + '–' + a2 + '</div>' +
+        bismillah +
+        '<div class="mushaf-ayah-list">' +
+          slice.slice(0, 45).map(function (v) {
+            return '<div class="mushaf-ayah-item">' +
+              '<p class="mushaf-ayah-ar" dir="rtl" lang="ar">' + esc(v.ar) + ' <span class="mushaf-ayah-num">&#1757;' + v.no + '</span></p>' +
+              (showId && v.id ? '<p class="mushaf-ayah-id">' + v.no + '. ' + esc(v.id) + '</p>' : '') +
+            '</div>';
+          }).join('') +
+          (slice.length > 45 ? '<div class="text-muted" style="font-size:11.5px;text-align:center">Menampilkan 45 ayat pertama rentang ini. Persempit Ayat Awal–Akhir untuk melihat ayat berikutnya.</div>' : '') +
+        '</div>';
+    }
+    if ($('#mushaf-show-id')) {
+      $('#mushaf-show-id').addEventListener('change', function (e) {
+        state.mushafShowId = e.target.checked;
+        renderMushafPedoman();
+      });
+    }
 
     // Smart Mushaf Sync (Harian / Penilaian / Peer)
     var currentJuzSurahs = [];
@@ -2116,6 +2269,7 @@
         hintEl.innerHTML = '<strong>Mushaf Pintar Juz ' + $('#st-juz').value + ':</strong> Terdeteksi <strong>' + currentJuzSurahs.length + ' Surah</strong> (' +
           esc(firstS ? firstS.nama : '') + ' s.d. ' + esc(lastS ? lastS.nama : '') + '). QS. ' + esc(sObj.nama) + ' memiliki total <strong>' + sObj.ayat + ' ayat</strong> (batas di juz ini: ' + minA + '–' + maxA + '; ubah Ayat Awal/Akhir bebas untuk surah panjang).';
       }
+      renderMushafPedoman();
     }
 
     if (!isUjian && $('#st-juz')) {
@@ -2176,6 +2330,7 @@
           hintEl.innerHTML = '<strong>Mushaf Pintar Soal Ujian:</strong> QS. <strong>' + esc(sObj.nama) + '</strong> (Juz ' + (sObj.juz || 30) + ') &bull; Total <strong>' + sObj.ayat + ' ayat</strong>. Cakupan aktif: ' +
             (state.mgMode === 'all' ? 'Acak Bebas 30 Juz (114 Surah)' : ('Juz ' + $('#uj-j1').value + '–' + $('#uj-j2').value)) + '.';
         }
+        renderMushafPedoman();
       }
 
       function syncSoalSurahDropdown(preferNo, customAyatA, customAyatB) {
@@ -2285,8 +2440,20 @@
           paintMinigame();
         });
       });
-      $('#uj-j1').addEventListener('change', function () { syncExamJuzToSurah(false); paintMinigame(); });
-      $('#uj-j2').addEventListener('change', function () { syncExamJuzToSurah(false); paintMinigame(); });
+      $('#uj-j1').addEventListener('change', function () {
+        if (window.validateQuranInput) {
+          var v1 = window.validateQuranInput($('#uj-j1').value);
+          if (!v1.ok) { showQuranBlockModal(v1); $('#uj-j1').value = 30; }
+        }
+        syncExamJuzToSurah(false); paintMinigame();
+      });
+      $('#uj-j2').addEventListener('change', function () {
+        if (window.validateQuranInput) {
+          var v2 = window.validateQuranInput($('#uj-j2').value);
+          if (!v2.ok) { showQuranBlockModal(v2); $('#uj-j2').value = 30; }
+        }
+        syncExamJuzToSurah(false); paintMinigame();
+      });
       ['#uj-s1', '#uj-s2'].forEach(function (sel) {
         $(sel).addEventListener('change', function () {
           state.ujiSurahAwal = Number($('#uj-s1').value);
@@ -2348,10 +2515,30 @@
             $('#uj-status-badge').className = 'badge badge-emerald';
             $('#uj-status-badge').textContent = 'Countdown Aktif';
           }
+          setExamLock(true);
           tickAdminClock();
-          toast('Countdown ujian (' + durVal + ' menit) mulai menghitung mundur & tersinkron ke Santri!', 'success');
+          toast('Countdown ujian (' + durVal + ' menit) aktif & Mode Ujian dikunci hingga Ustadz mengakhiri ujian!', 'success');
         }
       });
+      if ($('#btn-uj-lock')) {
+        $('#btn-uj-lock').addEventListener('click', function () {
+          if (!$('#st-santri') || !$('#st-santri').value) {
+            toast('Pilih santri peserta ujian terlebih dahulu sebelum mengunci sesi.', 'warning');
+            return;
+          }
+          setExamLock(true);
+          toast('Sesi Ujian Santri dikunci. Klik "Akhiri Ujian Santri & Simpan Nilai" setelah selesai menguji.', 'info');
+        });
+      }
+      if ($('#btn-uj-finish-exit')) {
+        $('#btn-uj-finish-exit').addEventListener('click', function () {
+          if ($('#form-setoran')) {
+            $('#form-setoran').setAttribute('data-finish-exit', '1');
+            if (typeof $('#form-setoran').requestSubmit === 'function') $('#form-setoran').requestSubmit();
+            else $('#form-setoran').dispatchEvent(new Event('submit', { cancelable: true }));
+          }
+        });
+      }
       $('#btn-uj-stop').addEventListener('click', async function () {
         var r = await window.IQRA_API.T('ujian.saveSession', { aktif: 'FALSE' }, { sesudah: [['dash.data', {}]] });
         if (r.success) {
@@ -2383,8 +2570,16 @@
       });
     }
 
+    ['#st-ayat-awal', '#st-ayat-akhir'].forEach(function (sel) {
+      if ($(sel)) {
+        $(sel).addEventListener('change', function () { renderMushafPedoman(); });
+      }
+    });
+
     $('#form-setoran').addEventListener('submit', async function (e) {
       e.preventDefault();
+      var shouldEndAndUnlock = isUjian && $('#form-setoran').getAttribute('data-finish-exit') === '1';
+      $('#form-setoran').removeAttribute('data-finish-exit');
       var computedScore = recalc();
       var santriIdVal = $('#st-santri').value;
       if (!santriIdVal) {
@@ -2394,11 +2589,12 @@
       var sesList = [['dash.data', {}], ['leaderboard.list', {}]];
       if (isUjian) sesList.push(['progres.detail', { santri_id: santriIdVal }]);
 
-      var submitJuz = 30, submitS1 = '', submitS2 = '';
+      var submitJuz = 30, submitS1 = '', submitS2 = '', submitSurahNo = '';
       if (isUjian && $('#uj-soal-surah')) {
         var sObj = window.QURAN_SURAHS.find(function (s) { return String(s.no) === String($('#uj-soal-surah').value); });
         submitS1 = sObj ? sObj.nama : 'An-Naba';
         submitS2 = submitS1;
+        submitSurahNo = sObj ? sObj.no : $('#uj-soal-surah').value;
         submitJuz = Number(sObj ? sObj.juz : 30);
       } else {
         submitJuz = Number($('#st-juz') ? $('#st-juz').value : 30);
@@ -2406,10 +2602,19 @@
         submitS2 = $('#st-surah-akhir') ? $('#st-surah-akhir').value : submitS1;
       }
 
+      if (window.validateQuranInput) {
+        var chk = window.validateQuranInput(submitJuz, submitSurahNo || submitS1, $('#st-ayat-awal').value, $('#st-ayat-akhir').value);
+        if (!chk.ok) {
+          showQuranBlockModal(chk);
+          return;
+        }
+      }
+
       var res = await window.IQRA_API.T('setoran.save', {
         santri_id: santriIdVal,
         jenis: $('#st-jenis').value,
         juz: submitJuz,
+        surah_no: submitSurahNo,
         surah_awal: submitS1,
         surah_akhir: submitS2,
         ayat_awal: $('#st-ayat-awal').value,
@@ -2427,13 +2632,28 @@
         is_peer: state.setoranTab === 'peer', kirim_wa: $('#st-wa').checked
       }, { sesudah: sesList });
       if (res.success) {
+        if (shouldEndAndUnlock) {
+          await window.IQRA_API.T('ujian.saveSession', { aktif: 'FALSE' }, { sesudah: [['dash.data', {}]] });
+          setExamLock(false);
+        }
         var msgOk = (isUjian ? 'Nilai Ujian masuk ke Rapor' : (isPenilaian ? 'Penilaian Harian' : 'Setoran')) + ' tersimpan dengan predikat ' + res.data.predikat;
         toast(msgOk, 'success');
         if (isUjian && $('#ujian-popup-saved-banner')) {
           var sOpt = $('#st-santri').selectedOptions && $('#st-santri').selectedOptions[0];
           var sNama = sOpt ? sOpt.textContent : 'Santri';
           $('#ujian-popup-saved-banner').classList.remove('hidden');
-          $('#ujian-popup-saved-banner').innerHTML = '&#10004; Nilai Ujian <strong>' + esc(sNama) + '</strong> (' + esc(submitS1) + ' ayat ' + esc($('#st-ayat-awal').value + '-' + $('#st-ayat-akhir').value) + ') &rarr; Skor <strong>' + computedScore + ' (' + esc(res.data.predikat) + ')</strong> telah tersimpan &amp; tersinkron ke Rapor!';
+          $('#ujian-popup-saved-banner').innerHTML =
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+              '<div>&#10004; <strong>Hasil Ujian Tersinkron:</strong> ' + esc(sNama) + ' &bull; ' + esc(submitS1) + ' (Ayat ' + esc($('#st-ayat-awal').value + '-' + $('#st-ayat-akhir').value) + ')<br/>Skor Akhir: <strong>' + computedScore + ' (' + esc(res.data.predikat) + ')</strong> &bull; Otomatis masuk ke Rapor &amp; Akun Santri.</div>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="btn-uj-see-rapor">Tutup &amp; Lihat Rapor</button>' +
+            '</div>';
+          if ($('#btn-uj-see-rapor')) {
+            $('#btn-uj-see-rapor').addEventListener('click', function () {
+              state.selectedSantriId = santriIdVal;
+              closeModal(true);
+              navigateApp('progres');
+            });
+          }
         }
       } else {
         toast(res.message, 'error');
@@ -2617,37 +2837,71 @@
 
   function buildSemesterRaporData(d) {
     var kls = d.kelas || { nama_kelas: '7A', semester: '1', wajib_juz_awal: 30, wajib_juz_akhir: 30, wajib_surah_awal: 78, wajib_surah_akhir: 114 };
+    var rm = d.rapor_meta || {};
     var sStart = Number(kls.wajib_surah_awal || 78);
     var sEnd = Number(kls.wajib_surah_akhir || 114);
     var wajibSurahs = window.QURAN_SURAHS.filter(function (s) { return s.no >= sStart && s.no <= sEnd; });
     if (!wajibSurahs.length) wajibSurahs = window.QURAN_SURAHS.slice(77);
 
-    // Point 9: Rapor Semester HANYA mengambil nilai dari Ujian / Tasmi'
     var examRecords = (d.setoran || []).filter(function (st) {
       return /ujian|tasmi/i.test(String(st.jenis || ''));
+    });
+    var dailyRecords = (d.setoran || []).filter(function (st) {
+      return !/ujian|tasmi/i.test(String(st.jenis || ''));
     });
 
     var surahNoByName = {};
     window.QURAN_SURAHS.forEach(function (s) { surahNoByName[s.nama.toLowerCase()] = s.no; });
 
-    var rows = wajibSurahs.map(function (s, idx) {
-      var match = examRecords.find(function (st) {
+    function findMatchForSurah(list, sNo) {
+      return list.find(function (st) {
         var raw = String(st.surah || '').split(' s.d. ')[0].trim().toLowerCase();
         var endRaw = String(st.surah_akhir || raw).trim().toLowerCase();
         var n1 = surahNoByName[raw] || 0;
         var n2 = surahNoByName[endRaw] || n1;
-        return (n1 && s.no >= Math.min(n1, n2) && s.no <= Math.max(n1, n2));
+        return (n1 && sNo >= Math.min(n1, n2) && sNo <= Math.max(n1, n2));
       });
-      var nilai = match ? match.skor_akhir : '-';
-      var pred = match ? scoreToLetterGrade(match.skor_akhir) : '-';
-      return { no: idx + 1, nama: s.nama, nilai: nilai, predikat: pred };
+    }
+
+    var modeTasmi = rm.mode_nilai_tasmi === 'manual' ? 'manual' : 'auto';
+    var modeHarian = rm.mode_nilai_harian === 'manual' ? 'manual' : 'auto';
+    var tasmiManualMap = {};
+    var harianManualMap = {};
+    try { if (rm.nilai_tasmi_manual) tasmiManualMap = JSON.parse(rm.nilai_tasmi_manual); } catch (e) {}
+    try { if (rm.nilai_harian_manual) harianManualMap = JSON.parse(rm.nilai_harian_manual); } catch (e) {}
+
+    var rows = wajibSurahs.map(function (s, idx) {
+      var mExam = findMatchForSurah(examRecords, s.no);
+      var mDaily = findMatchForSurah(dailyRecords, s.no);
+      var autoTasmi = mExam ? mExam.skor_akhir : '-';
+      var autoHarian = mDaily ? mDaily.skor_akhir : '-';
+      var manT = tasmiManualMap[String(s.no)];
+      var manH = harianManualMap[String(s.no)];
+      var nilaiTasmi = (modeTasmi === 'manual' && manT !== undefined && manT !== '') ? manT : autoTasmi;
+      var nilaiHarian = (modeHarian === 'manual' && manH !== undefined && manH !== '') ? manH : autoHarian;
+      var refSkor = (nilaiTasmi !== '-' && nilaiTasmi !== '') ? nilaiTasmi : nilaiHarian;
+      var pred = (refSkor !== '-' && refSkor !== '') ? scoreToLetterGrade(refSkor) : '-';
+      return {
+        no: idx + 1,
+        surahNo: s.no,
+        nama: s.nama,
+        nilai: nilaiTasmi,
+        nilaiTasmi: nilaiTasmi,
+        nilaiHarian: nilaiHarian,
+        predikat: pred
+      };
     });
 
     var latestExam = examRecords[0] || null;
-    var filledCount = rows.filter(function (r) { return r.nilai !== '-'; }).length;
+    var filledCount = rows.filter(function (r) { return r.nilaiTasmi !== '-'; }).length;
     var pencapaianQuran = latestExam ? (latestExam.surah + ' : ' + latestExam.ayat) : 'Belum mengikuti Ujian / Tasmi\'';
     var defaultKetQuran = filledCount >= rows.length ? 'Mencapai target' : 'Belum memenuhi target';
-    return { kls: kls, rows: rows, pencapaianQuran: pencapaianQuran, defaultKetQuran: defaultKetQuran, examCount: examRecords.length };
+    return {
+      kls: kls, rows: rows, wajibSurahs: wajibSurahs,
+      modeTasmi: modeTasmi, tasmiManualMap: tasmiManualMap,
+      modeHarian: modeHarian, harianManualMap: harianManualMap,
+      pencapaianQuran: pencapaianQuran, defaultKetQuran: defaultKetQuran, examCount: examRecords.length
+    };
   }
 
   function hexToRgbTuple(hex, fallback) {
@@ -2666,9 +2920,9 @@
     var tglStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
     function tableHtml(list) {
-      return '<table class="rapor-tbl"><thead><tr><th style="width:28px">No.</th><th>Surat</th><th style="width:42px">Nilai</th><th style="width:52px">Predikat</th></tr></thead><tbody>' +
+      return '<table class="rapor-tbl"><thead><tr><th style="width:24px">No.</th><th>Surat</th><th style="width:38px">Tasmi\'</th><th style="width:38px">Harian</th><th style="width:40px">Pred</th></tr></thead><tbody>' +
         list.map(function (r) {
-          return '<tr><td class="c">' + r.no + '</td><td>' + esc(r.nama) + '</td><td class="c">' + esc(r.nilai) + '</td><td class="c">' + esc(r.predikat) + '</td></tr>';
+          return '<tr><td class="c">' + r.no + '</td><td>' + esc(r.nama) + '</td><td class="c">' + esc(r.nilaiTasmi) + '</td><td class="c">' + esc(r.nilaiHarian) + '</td><td class="c">' + esc(r.predikat) + '</td></tr>';
         }).join('') +
       '</tbody></table>';
     }
@@ -2700,7 +2954,7 @@
         '<table class="rapor-id-table"><tr><td style="width:130px">Nama Peserta Didik</td><td>: <strong>' + esc(santri.nama) + '</strong></td></tr><tr><td>NISN / Kode</td><td>: ' + esc(rm.nisn || santri.kode_unik || '-') + '</td></tr></table>' +
         '<table class="rapor-id-table"><tr><td style="width:75px">Kelas</td><td>: ' + esc(calc.kls.nama_kelas || '-') + '</td></tr><tr><td>Semester</td><td>: ' + esc(rm.semester || calc.kls.semester || '1') + '</td></tr></table>' +
       '</div>' +
-      '<div class="rapor-sec-title">A. Tahfidz — Hasil Ujian &amp; Tasmi\' (Kewajiban Juz ' + (calc.kls.wajib_juz_awal || 30) + '–' + (calc.kls.wajib_juz_akhir || 30) + ')</div>' +
+      '<div class="rapor-sec-title">A. Tahfidz — Nilai Ujian Tasmi\' &amp; Keseharian (Kewajiban Juz ' + (calc.kls.wajib_juz_awal || 30) + '–' + (calc.kls.wajib_juz_akhir || 30) + ')</div>' +
       '<div class="rapor-split-tables">' + tableHtml(leftRows) + tableHtml(rightRows) + '</div>' +
       '<div class="rapor-mid-grid">' +
         '<div><div class="rapor-sec-title" style="margin-top:0">' + esc(rm.ummi_judul || 'B. UMMI / Tahsin') + '</div>' +
@@ -2830,7 +3084,7 @@
 
     var secY = startMetaY + 12;
     doc.setFontSize(10);
-    doc.text('A. Tahfidz — Hasil Ujian & Tasmi\' (Kewajiban Juz ' + (calc.kls.wajib_juz_awal || 30) + '-' + (calc.kls.wajib_juz_akhir || 30) + ')', 14, secY);
+    doc.text('A. Tahfidz — Ujian Tasmi\' & Keseharian (Kewajiban Juz ' + (calc.kls.wajib_juz_awal || 30) + '-' + (calc.kls.wajib_juz_akhir || 30) + ')', 14, secY);
 
     var half = Math.ceil(calc.rows.length / 2);
     var leftRows = calc.rows.slice(0, half);
@@ -2874,8 +3128,8 @@
     }
 
     var tblStartY = secY + 3;
-    var leftEndY = drawThinGridTable(['No', 'Surat', 'Nilai', 'Pred'], [10, 46, 15, 17], leftRows.map(function (r) { return [r.no, r.nama, r.nilai, r.predikat]; }), 14, tblStartY, rowH);
-    var rightEndY = drawThinGridTable(['No', 'Surat', 'Nilai', 'Pred'], [10, 46, 15, 17], rightRows.map(function (r) { return [r.no, r.nama, r.nilai, r.predikat]; }), 108, tblStartY, rowH);
+    var leftEndY = drawThinGridTable(['No', 'Surat', 'Tasmi', 'Harian', 'Pred'], [8, 38, 14, 14, 14], leftRows.map(function (r) { return [r.no, r.nama, r.nilaiTasmi, r.nilaiHarian, r.predikat]; }), 14, tblStartY, rowH);
+    var rightEndY = drawThinGridTable(['No', 'Surat', 'Tasmi', 'Harian', 'Pred'], [8, 38, 14, 14, 14], rightRows.map(function (r) { return [r.no, r.nama, r.nilaiTasmi, r.nilaiHarian, r.predikat]; }), 108, tblStartY, rowH);
 
     var afterY = Math.max(leftEndY, rightEndY) + 6;
     doc.setFontSize(9.5);
@@ -3062,7 +3316,7 @@
         }).join('') +
       '</div></div>' +
       '<div class="card" style="margin-bottom:20px">' +
-        '<div class="card-head"><h2>Rapor Semester Resmi (Khusus Nilai Ujian &amp; Tasmi\')</h2>' +
+        '<div class="card-head"><h2>Rapor Semester Resmi (Ujian Tasmi\' &amp; Nilai Keseharian)</h2>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
             (canEditRapor ? '<button type="button" class="btn btn-outline btn-sm" id="btn-edit-rapor">Edit Data Rapor, Kop &amp; TTD</button>' : '') +
             '<button type="button" class="btn btn-primary btn-sm" id="btn-prev-rapor">Preview Rapor &amp; Cetak</button>' +
@@ -3142,7 +3396,8 @@
       $('#btn-edit-rapor').addEventListener('click', function () {
         var rm = d.rapor_meta || {};
         var rc = d.rapor_config || {};
-        openModal('Edit Data Rapor, Kop Lembaga &amp; Tanda Tangan',
+        var calcEdit = buildSemesterRaporData(d);
+        openModal('Edit Data Rapor, Kop Lembaga &amp; Nilai Otomatis / Manual',
           '<form id="form-edit-rapor" class="form-stack">' +
             (isSuperAdmin ? (
               '<div class="field-group"><label>Upload Kop Surat Resmi Rapor (PNG/JPG Banner, Opsional)</label>' +
@@ -3165,6 +3420,28 @@
               '</div>'
             ) : '') +
             '<div class="form-grid-2">' +
+              '<div class="field-group"><label>Mode Nilai Ujian Tasmi\'</label><select class="select" id="er-mode-tasmi"><option value="auto" ' + (calcEdit.modeTasmi !== 'manual' ? 'selected' : '') + '>Otomatis dari Ujian / Tasmi\'</option><option value="manual" ' + (calcEdit.modeTasmi === 'manual' ? 'selected' : '') + '>Isi Sendiri (Manual)</option></select></div>' +
+              '<div class="field-group"><label>Mode Nilai Keseharian</label><select class="select" id="er-mode-harian"><option value="auto" ' + (calcEdit.modeHarian !== 'manual' ? 'selected' : '') + '>Otomatis dari Ziyadah / Harian</option><option value="manual" ' + (calcEdit.modeHarian === 'manual' ? 'selected' : '') + '>Isi Sendiri (Manual)</option></select></div>' +
+            '</div>' +
+            '<div id="er-manual-tasmi-wrap" class="' + (calcEdit.modeTasmi === 'manual' ? '' : 'hidden') + '">' +
+              '<label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px">Isi Nilai Ujian Tasmi\' per Surah (0–100):</label>' +
+              '<div class="rapor-manual-grid">' +
+                calcEdit.rows.map(function (r) {
+                  var v = r.nilaiTasmi === '-' ? '' : r.nilaiTasmi;
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px"><span>' + r.no + '. ' + esc(r.nama) + '</span><input type="number" min="0" max="100" class="input er-t-val" data-sno="' + r.surahNo + '" value="' + esc(v) + '" style="width:74px;min-height:34px;padding:4px 8px" placeholder="-" /></div>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+            '<div id="er-manual-harian-wrap" class="' + (calcEdit.modeHarian === 'manual' ? '' : 'hidden') + '">' +
+              '<label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px">Isi Nilai Keseharian per Surah (0–100):</label>' +
+              '<div class="rapor-manual-grid">' +
+                calcEdit.rows.map(function (r) {
+                  var v = r.nilaiHarian === '-' ? '' : r.nilaiHarian;
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px"><span>' + r.no + '. ' + esc(r.nama) + '</span><input type="number" min="0" max="100" class="input er-h-val" data-sno="' + r.surahNo + '" value="' + esc(v) + '" style="width:74px;min-height:34px;padding:4px 8px" placeholder="-" /></div>';
+                }).join('') +
+              '</div>' +
+            '</div>' +
+            '<div class="form-grid-2">' +
               '<div class="field-group"><label>NISN / Nomor Induk</label><input class="input" id="er-nisn" value="' + esc(rm.nisn || santri.kode_unik || '') + '" /></div>' +
               '<div class="field-group"><label>Semester</label><input class="input" id="er-sem" value="' + esc(rm.semester || '1') + '" /></div>' +
             '</div>' +
@@ -3182,6 +3459,16 @@
             '<button type="submit" class="btn btn-primary w-full">Simpan Data Rapor</button>' +
           '</form>'
         );
+        if ($('#er-mode-tasmi')) {
+          $('#er-mode-tasmi').addEventListener('change', function (e) {
+            $('#er-manual-tasmi-wrap').classList.toggle('hidden', e.target.value !== 'manual');
+          });
+        }
+        if ($('#er-mode-harian')) {
+          $('#er-mode-harian').addEventListener('change', function (e) {
+            $('#er-manual-harian-wrap').classList.toggle('hidden', e.target.value !== 'manual');
+          });
+        }
         var kopImgUrl = rc.kop_img_url || '';
         var koordTtdUrl = rc.koord_ttd_url || '';
         var kepsekTtdUrl = rc.kepsek_ttd_url || '';
@@ -3223,10 +3510,18 @@
               RAPOR_KOP_IMG: kopImgUrl
             });
           }
+          var tMap = {};
+          $$('.er-t-val').forEach(function (inp) { if (inp.value !== '') tMap[inp.getAttribute('data-sno')] = Number(inp.value); });
+          var hMap = {};
+          $$('.er-h-val').forEach(function (inp) { if (inp.value !== '') hMap[inp.getAttribute('data-sno')] = Number(inp.value); });
           var r = await window.IQRA_API.T('rapor.saveMeta', {
             santri_id: santri.id, nisn: $('#er-nisn').value, semester: $('#er-sem').value,
             ummi_jilid: $('#er-uj').value, ummi_nilai: $('#er-un').value, ummi_predikat: $('#er-up').value,
             target_ummi: $('#er-tu').value, pencapaian_ummi: $('#er-pu').value, ket_quran: $('#er-kq').value,
+            mode_nilai_tasmi: $('#er-mode-tasmi') ? $('#er-mode-tasmi').value : 'auto',
+            nilai_tasmi_manual: JSON.stringify(tMap),
+            mode_nilai_harian: $('#er-mode-harian') ? $('#er-mode-harian').value : 'auto',
+            nilai_harian_manual: JSON.stringify(hMap),
             catatan_siswa: $('#er-cat').value
           }, { sesudah: [['progres.detail', { santri_id: santri.id }]] });
           if (r.success) { toast('Data rapor, Kop & TTD berhasil diperbarui!', 'success'); closeModal(); renderProgresPage(); }

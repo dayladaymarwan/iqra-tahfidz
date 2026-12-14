@@ -1,14 +1,14 @@
-const CACHE_NAME = 'iqra-static-v10';
+const CACHE_NAME = 'iqra-static-v11';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './css/style.css?v=2.3.5',
-  './js/config.js?v=2.3.5',
-  './js/quran-data.js?v=2.3.5',
-  './js/api.js?v=2.3.5',
-  './js/assistant-kb.js?v=2.3.5',
-  './js/assistant.js?v=2.3.5',
-  './js/app.js?v=2.3.5',
+  './css/style.css?v=2.4.0',
+  './js/config.js?v=2.4.0',
+  './js/quran-data.js?v=2.4.0',
+  './js/api.js?v=2.4.0',
+  './js/assistant-kb.js?v=2.4.0',
+  './js/assistant.js?v=2.4.0',
+  './js/app.js?v=2.4.0',
   './manifest.webmanifest',
   './assets/icons/favicon-32.png',
   './assets/icons/icon-192.png',

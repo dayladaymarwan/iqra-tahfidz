@@ -139,3 +139,125 @@ window.getSurahsInJuzRange = function (juzAwal, juzAkhir) {
   }
   return Object.keys(byNo).map(function (k) { return byNo[k]; }).sort(function (a, b) { return a.no - b.no; });
 };
+
+/**
+ * Validasi & Pemblokiran Batas Mushaf Al-Qur'an (Max 30 Juz, 114 Surah, & Ayat per Surah)
+ */
+window.validateQuranInput = function (juzVal, surahNoOrName, ayatAwal, ayatAkhir) {
+  var j = Number(juzVal);
+  if (juzVal !== null && juzVal !== undefined && juzVal !== '' && (isNaN(j) || j < 1 || j > 30 || Math.floor(j) !== j)) {
+    return {
+      ok: false,
+      title: 'Batas Juz Al-Qur\'an (1–30)',
+      message: 'Al-Qur\'an Al-Karim hanya terdiri dari 30 Juz (Juz 1 s.d. Juz 30). Nilai Juz "' + juzVal + '" melebihi atau di luar pedoman mushaf dan diblokir.'
+    };
+  }
+  var sObj = null;
+  if (surahNoOrName !== null && surahNoOrName !== undefined && surahNoOrName !== '') {
+    var num = Number(surahNoOrName);
+    if (!isNaN(num) && String(surahNoOrName).trim() !== '') {
+      if (num < 1 || num > 114 || Math.floor(num) !== num) {
+        return {
+          ok: false,
+          title: 'Batas Surah Al-Qur\'an (1–114)',
+          message: 'Al-Qur\'an Al-Karim hanya terdiri dari 114 Surah (QS. 1 Al-Fatihah s.d. QS. 114 An-Nas). Nomor Surah "' + surahNoOrName + '" tidak valid.'
+        };
+      }
+      sObj = window.QURAN_SURAHS.find(function (s) { return s.no === num; });
+    } else {
+      var low = String(surahNoOrName).trim().toLowerCase();
+      sObj = window.QURAN_SURAHS.find(function (s) { return s.nama.toLowerCase() === low; });
+      if (!sObj) {
+        return {
+          ok: false,
+          title: 'Surah Tidak Terdaftar (114 Surah)',
+          message: 'Al-Qur\'an hanya memiliki 114 Surah standar. Surah "' + surahNoOrName + '" tidak ditemukan dalam daftar mushaf.'
+        };
+      }
+    }
+  }
+  if (sObj && (ayatAwal !== undefined || ayatAkhir !== undefined)) {
+    var a1 = Number(ayatAwal || 1);
+    var a2 = Number(ayatAkhir || a1);
+    if (isNaN(a1) || isNaN(a2) || a1 < 1 || a2 < 1 || a1 > sObj.ayat || a2 > sObj.ayat) {
+      return {
+        ok: false,
+        title: 'Batas Ayat Surah ' + sObj.nama,
+        message: 'QS. ' + sObj.nama + ' (Surah ke-' + sObj.no + ') hanya memiliki ' + sObj.ayat + ' ayat (Ayat 1 s.d. ' + sObj.ayat + '). Rentang ayat yang dimasukkan tidak valid.'
+      };
+    }
+    if (a1 > a2) {
+      return {
+        ok: false,
+        title: 'Rentang Ayat Tidak Valid',
+        message: 'Ayat awal (' + a1 + ') tidak boleh lebih besar daripada Ayat akhir (' + a2 + ') pada QS. ' + sObj.nama + '.'
+      };
+    }
+  }
+  return { ok: true, juz: j || 30, surah: sObj, ayatAwal: Number(ayatAwal || 1), ayatAkhir: Number(ayatAkhir || (sObj ? sObj.ayat : 1)) };
+};
+
+window.OFFLINE_MUSHAF_FALLBACK = {
+  1: [
+    { no: 1, ar: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', id: 'Dengan nama Allah Yang Maha Pengasih, Maha Penyayang.' },
+    { no: 2, ar: 'ٱلْحَمْدُ لِلَّهِ رَبِّ ٱلْعَٰلَمِينَ', id: 'Segala puji bagi Allah, Tuhan seluruh alam,' },
+    { no: 3, ar: 'ٱلرَّحْمَٰنِ ٱلرَّحِيمِ', id: 'Yang Maha Pengasih, Maha Penyayang,' },
+    { no: 4, ar: 'مَٰلِكِ يَوْمِ ٱلدِّينِ', id: 'Pemilik hari pembalasan.' },
+    { no: 5, ar: 'إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ', id: 'Hanya kepada Engkaulah kami menyembah dan hanya kepada Engkaulah kami mohon pertolongan.' },
+    { no: 6, ar: 'ٱهْدِنَا ٱلصِّرَٰطَ ٱلْمُسْتَقِيمَ', id: 'Tunjukilah kami jalan yang lurus,' },
+    { no: 7, ar: 'صِرَٰطَ ٱلَّذِينَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ ٱلْمَغْضُوبِ عَلَيْهِمْ وَلَا ٱلضَّآلِّينَ', id: '(yaitu) jalan orang-orang yang telah Engkau beri nikmat kepadanya; bukan (jalan) mereka yang dimurkai, dan bukan (pula jalan) mereka yang sesat.' }
+  ],
+  112: [
+    { no: 1, ar: 'قُلْ هُوَ ٱللَّهُ أَحَدٌ', id: 'Katakanlah (Muhammad), "Dialah Allah, Yang Maha Esa.' },
+    { no: 2, ar: 'ٱللَّهُ ٱلصَّمَدُ', id: 'Allah tempat meminta segala sesuatu.' },
+    { no: 3, ar: 'لَمْ يَلِدْ وَلَمْ يُولَدْ', id: '(Allah) tidak beranak dan tidak pula diperanakkan.' },
+    { no: 4, ar: 'وَلَمْ يَكُن لَّهُۥ كُفُوًا أَحَدٌ', id: 'Dan tidak ada sesuatu yang setara dengan Dia."' }
+  ],
+  113: [
+    { no: 1, ar: 'قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ', id: 'Katakanlah, "Aku berlindung kepada Tuhan yang menguasai subuh (fajar),' },
+    { no: 2, ar: 'مِن شَرِّ مَا خَلَقَ', id: 'dari kejahatan (makhluk yang) Dia ciptakan,' },
+    { no: 3, ar: 'وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ', id: 'dan dari kejahatan malam apabila telah gelap gulita,' },
+    { no: 4, ar: 'وَمِن شَرِّ ٱلنَّفَّٰثَٰتِ فِى ٱلْعُقَدِ', id: 'dan dari kejahatan (perempuan-perempuan) penyihir yang meniup pada buhul-buhul (talinya),' },
+    { no: 5, ar: 'وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ', id: 'dan dari kejahatan orang yang dengki apabila dia dengki."' }
+  ],
+  114: [
+    { no: 1, ar: 'قُلْ أَعُوذُ بِرَبِّ ٱلنَّاسِ', id: 'Katakanlah, "Aku berlindung kepada Tuhannya manusia,' },
+    { no: 2, ar: 'مَلِكِ ٱلنَّاسِ', id: 'Raja manusia,' },
+    { no: 3, ar: 'إِلَٰهِ ٱلنَّاسِ', id: 'sembahan manusia,' },
+    { no: 4, ar: 'مِن شَرِّ ٱلْوَسْوَاسِ ٱلْخَنَّاسِ', id: 'dari kejahatan (bisikan) setan yang bersembunyi,' },
+    { no: 5, ar: 'ٱلَّذِى يُوَسْوِسُ فِى صُدُورِ ٱلنَّاسِ', id: 'yang membisikkan (kejahatan) ke dalam dada manusia,' },
+    { no: 6, ar: 'مِنَ ٱلْجِنَّةِ وَٱلنَّاسِ', id: 'dari (golongan) jin dan manusia."' }
+  ]
+};
+
+window.fetchSurahMushaf = async function (surahNo) {
+  var no = Number(surahNo);
+  if (!no || no < 1 || no > 114) return null;
+  var cacheKey = 'iqra_mushaf_s_' + no + '_v1';
+  try {
+    var cached = localStorage.getItem(cacheKey);
+    if (cached) return JSON.parse(cached);
+  } catch (e) {}
+  try {
+    var resp = await fetch('https://api.alquran.cloud/v1/surah/' + no + '/editions/quran-uthmani,id.indonesian');
+    if (resp.ok) {
+      var json = await resp.json();
+      if (json && json.data && json.data[0] && Array.isArray(json.data[0].ayahs)) {
+        var arAyahs = json.data[0].ayahs;
+        var idAyahs = (json.data[1] && json.data[1].ayahs) || [];
+        var list = arAyahs.map(function (a, i) {
+          return {
+            no: a.numberInSurah,
+            juz: a.juz,
+            page: a.page,
+            ar: a.text,
+            id: idAyahs[i] ? idAyahs[i].text : ''
+          };
+        });
+        try { localStorage.setItem(cacheKey, JSON.stringify(list)); } catch (e) {}
+        return list;
+      }
+    }
+  } catch (e) {}
+  return window.OFFLINE_MUSHAF_FALLBACK[no] || null;
+};
