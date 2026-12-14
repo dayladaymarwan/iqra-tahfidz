@@ -39,9 +39,11 @@
     syncCountdownId: null,
     examLocked: false,
     mushafShowId: true,
+    mushafFontSize: 22,
     examTiles: [],
     chartInstance: null,
     landingData: null,
+    lastLandingSavedMsg: '',
     mediaBlobUrl: '',
     mediaMime: 'audio/webm',
     mediaRecorder: null,
@@ -63,13 +65,82 @@
     return ((parts[0] || '')[0] || 'I').toUpperCase() + ((parts[1] || parts[0] || '')[0] || 'Q').toUpperCase();
   }
 
+  var DEFAULT_LP_PROGRAMS = [
+    { no: '01', judul: 'Ziyadah Harian', deskripsi: 'Pencatatan hafalan baru per juz, surah, ayat, dan halaman dengan kalkulasi predikat otomatis.' },
+    { no: '02', judul: "Jadwal Muraja'ah", deskripsi: 'Penjadwalan pengulangan otomatis setiap 3 dan 7 hari plus kalender akademik terpusat.' },
+    { no: '03', judul: "Tasmi' & Mode Ujian", deskripsi: 'Ujian acak ayat/surah, timer setoran, mushaf pedoman otomatis, serta penilaian peer-to-peer.' },
+    { no: '04', judul: 'Hafalan Bersama Orang Tua', deskripsi: 'Rekaman voice note atau video 10-20 menit dari rumah yang langsung bisa diputar Pengajar.' },
+    { no: '05', judul: 'Rapor & Sertifikat Resmi', deskripsi: 'Export rapor PDF/Excel instan dan sertifikat kelulusan diterbitkan langsung oleh Super Admin.' },
+    { no: '06', judul: 'Pembinaan & Adab', deskripsi: 'Laporan kedisiplinan lengkap dengan bukti foto yang langsung masuk ke akun orang tua dan WA.' }
+  ];
+
+  var DEFAULT_LP_KEUNGGULAN = [
+    { badge: 'RBAC', deskripsi: 'Akses ketat: kelas lain & akun santri lain terkunci otomatis' },
+    { badge: 'TURBO', deskripsi: 'Cache bertingkat & antrean latar agar tetap gesit tanpa lag' },
+    { badge: '20M', deskripsi: 'Dukungan unggah rekaman hafalan rumah 10-20 menit ke Drive' },
+    { badge: 'FONNTE', deskripsi: 'Notifikasi WhatsApp otomatis dengan template pesan bebas edit' },
+    { badge: 'JENJANG', deskripsi: 'Adaptif untuk TK, SD, SMP, SMA, Yayasan, maupun Pesantren' }
+  ];
+
   function toast(msg, type) {
     var c = $('#toast-container');
+    if (!c) return;
+    var t = type || 'info';
+    var icoMap = { success: '&#10003;', error: '!', warning: '&#9888;', info: 'i' };
     var el = document.createElement('div');
-    el.className = 'toast toast-' + (type || 'info');
-    el.textContent = msg;
+    el.className = 'toast toast-' + t;
+    el.innerHTML = '<span class="toast-ico" aria-hidden="true">' + (icoMap[t] || 'i') + '</span><span>' + esc(msg) + '</span>';
     c.appendChild(el);
-    setTimeout(function () { el.remove(); }, 3600);
+    setTimeout(function () { el.remove(); }, 4200);
+  }
+
+  var loaderHideTimer = null;
+  function showLoadingOverlay(title, sub) {
+    var ov = $('#iqra-loading-overlay');
+    if (!ov) return;
+    if (loaderHideTimer) { clearTimeout(loaderHideTimer); loaderHideTimer = null; }
+    if ($('#iqra-loader-title') && title) $('#iqra-loader-title').textContent = title;
+    if ($('#iqra-loader-sub') && sub) $('#iqra-loader-sub').textContent = sub;
+    ov.classList.remove('is-hidden');
+  }
+
+  function hideLoadingOverlay(delayMs) {
+    var ov = $('#iqra-loading-overlay');
+    if (!ov) return;
+    if (loaderHideTimer) clearTimeout(loaderHideTimer);
+    loaderHideTimer = setTimeout(function () {
+      ov.classList.add('is-hidden');
+      loaderHideTimer = null;
+    }, Math.max(0, Number(delayMs || 0)));
+  }
+
+  function showLandingSavedNotice(message) {
+    var msg = message || 'Perubahan Landing Page berhasil disimpan & disinkronkan!';
+    state.lastLandingSavedMsg = msg;
+    toast(msg, 'success');
+    var slot = $('#landing-saved-banner-slot');
+    if (slot) {
+      slot.innerHTML =
+        '<div class="landing-saved-banner" role="status">' +
+          '<div><strong>&#10003; Berhasil Diperbarui:</strong> ' + esc(msg) + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-primary btn-sm" id="btn-banner-preview-lp">Lihat Hasil di Landing Page</button>' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="btn-banner-close-lp">Tutup</button>' +
+          '</div>' +
+        '</div>';
+      if ($('#btn-banner-preview-lp')) {
+        $('#btn-banner-preview-lp').addEventListener('click', function () {
+          state.lastLandingSavedMsg = '';
+          switchView('landing');
+        });
+      }
+      if ($('#btn-banner-close-lp')) {
+        $('#btn-banner-close-lp').addEventListener('click', function () {
+          state.lastLandingSavedMsg = '';
+          slot.innerHTML = '';
+        });
+      }
+    }
   }
 
   function openModal(title, html, sizeMode) {
@@ -257,7 +328,6 @@
     window.scrollTo(0, 0);
     if (name === 'landing') loadLanding();
     if (name === 'login') {
-      $('#demo-quick-login').classList.toggle('hidden', window.IQRA_API.isLiveMode());
       if (state.refreshGoogleLogin) state.refreshGoogleLogin();
       window.IQRA_API.hangatkan('login');
     }
@@ -415,14 +485,40 @@
       }
     }
     applyHeroBrightness(bright);
-    var mobCard = $('#lp-hero-mobile-card');
-    var mobImg = $('#lp-hero-mobile-img');
-    if (mobCard && mobImg) {
-      if (d.hero_bg_url) {
-        if (mobImg.getAttribute('src') !== d.hero_bg_url) mobImg.setAttribute('src', d.hero_bg_url);
-        mobCard.classList.remove('hidden');
-      } else {
-        mobCard.classList.add('hidden');
+
+    var progHead = $('#lp-program-heading');
+    if (progHead) progHead.textContent = d.lp_program_title || 'Program & Modul Tahfidz';
+    var progGrid = $('#lp-program-grid');
+    if (progGrid) {
+      var progItems = (Array.isArray(d.lp_programs) && d.lp_programs.length) ? d.lp_programs : DEFAULT_LP_PROGRAMS;
+      var progSig = JSON.stringify(progItems);
+      if (progGrid.getAttribute('data-sig') !== progSig) {
+        progGrid.setAttribute('data-sig', progSig);
+        progGrid.innerHTML = progItems.map(function (it, idx) {
+          var num = it.no || String(idx + 1).padStart(2, '0');
+          return '<article class="program-card">' +
+            '<div class="prog-ico">' + esc(num) + '</div>' +
+            '<h3>' + esc(it.judul || 'Program Tahfidz') + '</h3>' +
+            '<p>' + esc(it.deskripsi || '') + '</p>' +
+          '</article>';
+        }).join('');
+      }
+    }
+
+    var keungHead = $('#lp-keunggulan-heading');
+    if (keungHead) keungHead.textContent = d.lp_keunggulan_title || 'Keunggulan Arsitektur IQRA';
+    var pillarsRow = $('#lp-pillars-row');
+    if (pillarsRow) {
+      var keungItems = (Array.isArray(d.lp_keunggulan) && d.lp_keunggulan.length) ? d.lp_keunggulan : DEFAULT_LP_KEUNGGULAN;
+      var keungSig = JSON.stringify(keungItems);
+      if (pillarsRow.getAttribute('data-sig') !== keungSig) {
+        pillarsRow.setAttribute('data-sig', keungSig);
+        pillarsRow.innerHTML = keungItems.map(function (it) {
+          return '<div class="pillar-item">' +
+            '<span class="pillar-num">' + esc(it.badge || 'IQRA') + '</span>' +
+            '<p>' + esc(it.deskripsi || '') + '</p>' +
+          '</div>';
+        }).join('');
       }
     }
 
@@ -535,28 +631,6 @@
     });
     refreshLoginLabels();
 
-    $$('[data-demo-code]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var code = btn.getAttribute('data-demo-code');
-        var demoRole = code.indexOf('ADM') !== -1 ? 'SUPER_ADMIN' : (code.indexOf('PGJ') !== -1 ? 'PENGAJAR' : 'SANTRI_ORANG_TUA');
-        state.loginRole = demoRole;
-        state.loginMode = 'kode';
-        $$('[data-login-role]').forEach(function (b) {
-          var act = b.getAttribute('data-login-role') === demoRole;
-          b.classList.toggle('active', act);
-          b.setAttribute('aria-selected', act ? 'true' : 'false');
-        });
-        $$('[data-login-mode]').forEach(function (t) {
-          var act = t.getAttribute('data-login-mode') === 'kode';
-          t.classList.toggle('active', act);
-          t.setAttribute('aria-selected', act ? 'true' : 'false');
-        });
-        refreshLoginLabels();
-        $('#login-identifier').value = code;
-        $('#login-form').dispatchEvent(new Event('submit'));
-      });
-    });
-
     if ($('#btn-forgot-pass')) {
       $('#btn-forgot-pass').addEventListener('click', function () {
         openModal('Lupa Kata Sandi / Kode Akses',
@@ -612,22 +686,43 @@
         return;
       }
 
-      var res = await window.IQRA_API.T('auth.login', {
-        mode: state.loginMode, expected_role: state.loginRole, identifier: idf, password: pwd
-      }, { sesudah: [['auth.boot', {}], ['dash.data', {}]] });
+      var subBtn = $('#login-submit-btn');
+      var origBtnHtml = subBtn ? subBtn.innerHTML : 'Masuk Aplikasi';
+      if (subBtn) {
+        subBtn.disabled = true;
+        subBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Memverifikasi Akun...';
+      }
+      showLoadingOverlay('Memverifikasi Akun IQRA', 'Menyinkronkan akses ' + (roleLabelsId[state.loginRole] || 'Portal') + '...');
+      try {
+        var res = await window.IQRA_API.T('auth.login', {
+          mode: state.loginMode, expected_role: state.loginRole, identifier: idf, password: pwd
+        }, { sesudah: [['auth.boot', {}], ['dash.data', {}]] });
 
-      if (!res.success) {
-        errEl.textContent = res.message || 'Login gagal. Periksa kembali kode unik, email, kata sandi, dan pilihan peran.';
+        if (!res.success) {
+          hideLoadingOverlay(0);
+          errEl.textContent = res.message || 'Login gagal. Periksa kembali kode unik, email, kata sandi, dan pilihan peran.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        if (res.sesudah && res.sesudah[0] && res.sesudah[0].ok) {
+          window.IQRA_API.saveBootCache(res.sesudah[0].data);
+          applyBranding(res.sesudah[0].data.branding);
+        }
+        var greetMap = { SUPER_ADMIN: 'Super Admin', PENGAJAR: 'Ustadz/Ustadzah', SANTRI_ORANG_TUA: 'Orang Tua / Santri' };
+        showLoadingOverlay('Login Berhasil!', 'Membuka Dashboard ' + res.data.user.nama + '...');
+        switchView('app');
+        hideLoadingOverlay(380);
+        toast('Selamat datang, ' + (greetMap[res.data.user.role] || '') + ' ' + res.data.user.nama, 'success');
+      } catch (err) {
+        hideLoadingOverlay(0);
+        errEl.textContent = 'Terjadi kendala koneksi saat masuk. Silakan coba lagi.';
         errEl.classList.remove('hidden');
-        return;
+      } finally {
+        if (subBtn) {
+          subBtn.disabled = false;
+          subBtn.innerHTML = origBtnHtml;
+        }
       }
-      if (res.sesudah && res.sesudah[0] && res.sesudah[0].ok) {
-        window.IQRA_API.saveBootCache(res.sesudah[0].data);
-        applyBranding(res.sesudah[0].data.branding);
-      }
-      var greetMap = { SUPER_ADMIN: 'Super Admin', PENGAJAR: 'Ustadz/Ustadzah', SANTRI_ORANG_TUA: 'Orang Tua / Santri' };
-      toast('Selamat datang, ' + (greetMap[res.data.user.role] || '') + ' ' + res.data.user.nama, 'success');
-      switchView('app');
     });
 
     // Google Identity Services (GIS) Auth Client
@@ -653,10 +748,12 @@
                 if (!resp || !resp.credential) return;
                 var errEl = $('#login-error');
                 if (errEl) errEl.classList.add('hidden');
+                showLoadingOverlay('Memverifikasi Akun Google', 'Mencocokkan email terdaftar dengan Portal IQRA...');
                 var authRes = await window.IQRA_API.T('auth.google', {
                   credential: resp.credential, expected_role: state.loginRole
                 }, { sesudah: [['auth.boot', {}], ['dash.data', {}]] });
                 if (!authRes.success) {
+                  hideLoadingOverlay(0);
                   if (errEl) {
                     errEl.textContent = authRes.message || 'Login Google gagal.';
                     errEl.classList.remove('hidden');
@@ -667,8 +764,10 @@
                   window.IQRA_API.saveBootCache(authRes.sesudah[0].data);
                   applyBranding(authRes.sesudah[0].data.branding);
                 }
-                toast('Selamat datang, ' + authRes.data.user.nama, 'success');
+                showLoadingOverlay('Login Berhasil!', 'Membuka Dashboard ' + authRes.data.user.nama + '...');
                 switchView('app');
+                hideLoadingOverlay(380);
+                toast('Selamat datang, ' + authRes.data.user.nama, 'success');
               }
             });
             gisInited = true;
@@ -1580,7 +1679,6 @@
     root.innerHTML =
       '<div class="page-header">' +
         '<div><h1>Pengajar, Kelas &amp; Santri</h1><p>Buat akun Ustadz/Ustadzah beserta kelas ajar 1 semester, atur jenjang (TK/SD/SMP/SMA/Pesantren), dan kelola santri.</p></div>' +
-        '<button type="button" class="btn btn-gold btn-sm" id="btn-seed-demo">+ Isi Data Simulasi (Dummy)</button>' +
       '</div>' +
       '<div class="pill-group" style="margin-bottom:18px">' +
         '<button type="button" class="filter-pill ' + (state.manajemenTab === 'pengajar' ? 'active' : '') + '" data-mtab="pengajar">1. Akun Pengajar &amp; Penugasan Kelas</button>' +
@@ -1590,37 +1688,6 @@
       '</div>' + tabBody;
 
     $$('[data-mtab]').forEach(function (b) { b.addEventListener('click', function () { state.manajemenTab = b.getAttribute('data-mtab'); renderManajemenPage(); }); });
-
-    if ($('#btn-seed-demo')) {
-      $('#btn-seed-demo').addEventListener('click', async function () {
-        var btn = $('#btn-seed-demo');
-        btn.disabled = true;
-        btn.textContent = 'Menyiapkan Data Simulasi...';
-        try {
-          var r = await window.IQRA_API.T('users.seedDemo', {}, { sesudah: [['users.list', {}], ['kelas.list', {}], ['santri.dir', {}], ['dash.data', {}], ['landing.public', {}]] });
-          if (r.success && r.data) {
-            var accs = r.data.accounts || [];
-            openModal('Data Simulasi Siap Digunakan',
-              '<div class="form-stack">' +
-                '<p style="margin:0;font-size:13px">Akun simulasi beserta kode unik login sudah siap digunakan untuk uji coba alur Pengajar, Santri/Ortu, Setoran, dan Rapor:</p>' +
-                '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Peran</th><th>Kode Unik Login</th><th>Status</th></tr></thead><tbody>' +
-                  accs.map(function (a) {
-                    return '<tr><td><strong>' + esc(a.nama) + '</strong></td><td>' + esc(a.role) + '</td><td><code>' + esc(a.kode_unik) + '</code></td><td><span class="badge badge-emerald">' + esc(a.status || 'Siap') + '</span></td></tr>';
-                  }).join('') +
-                '</tbody></table></div>' +
-                '<button type="button" class="btn btn-primary w-full" id="btn-demo-ok">Mengerti &amp; Muat Ulang Daftar</button>' +
-              '</div>'
-            );
-            if ($('#btn-demo-ok')) $('#btn-demo-ok').addEventListener('click', function () { closeModal(true); renderManajemenPage(); });
-          } else {
-            toast((r && r.message) || 'Gagal mengisi data simulasi.', 'error');
-          }
-        } finally {
-          btn.disabled = false;
-          btn.textContent = '+ Isi Data Simulasi (Dummy)';
-        }
-      });
-    }
 
     $$('[data-resolve-rst]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1979,6 +2046,22 @@
     var scopeS1 = Number((activeUjian && activeUjian.surah_awal) ? activeUjian.surah_awal : (state.ujiSurahAwal || defClass.wajib_surah_awal || 78));
     var scopeS2 = Number((activeUjian && activeUjian.surah_akhir) ? activeUjian.surah_akhir : (state.ujiSurahAkhir || defClass.wajib_surah_akhir || 114));
 
+    var mushafCenterHtml =
+      '<div class="mushaf-center-col">' +
+        '<div class="mushaf-pedoman-box" id="mushaf-pedoman-box" style="--mushaf-font-size:' + (state.mushafFontSize || 22) + 'px">' +
+          '<div class="mushaf-pedoman-head">' +
+            '<div><strong style="font-size:13.5px;display:block">Pedoman Mushaf Al-Qur\'an</strong><small class="text-muted" style="font-size:11px">Rasm Utsmani &bull; Sinkron Otomatis</small></div>' +
+            '<div class="mushaf-controls">' +
+              '<button type="button" class="mushaf-size-btn" id="mushaf-font-dec" title="Perkecil huruf Arab">A-</button>' +
+              '<button type="button" class="mushaf-size-btn" id="mushaf-font-inc" title="Perbesar huruf Arab">A+</button>' +
+              '<label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-muted);cursor:pointer"><input type="checkbox" id="mushaf-show-id" ' + (state.mushafShowId ? 'checked' : '') + ' /> Terjemah</label>' +
+              '<button type="button" class="mushaf-size-btn" id="mushaf-toggle-vis" title="Sembunyikan atau tampilkan ayat">Lipat</button>' +
+            '</div>' +
+          '</div>' +
+          '<div id="mushaf-pedoman-body" class="text-muted" style="font-size:12px">Memuat ayat pedoman...</div>' +
+        '</div>' +
+      '</div>';
+
     var rightPanelHtml = isUjian ? (
       '<div class="dash-col">' +
         '<div class="predicate-live-box"><span class="badge badge-gold">Predikat Otomatis Ujian</span><div class="predicate-score-big" id="live-score">96</div><strong id="live-pred">Mumtaz</strong><p id="live-ket" style="margin:4px 0 0;font-size:12px;color:#cbd5e1">LULUS UJIAN &bull; Hafalan sempurna</p></div>' +
@@ -2017,18 +2100,10 @@
           '<div id="mg-grid" class="minigame-grid"></div>' +
           '<div id="mg-picked-box" class="hidden" style="background:var(--surface-alt);padding:10px 12px;border-radius:8px;border:1px solid var(--border)"></div>' +
         '</div>' +
-        '<div class="mushaf-pedoman-box" id="mushaf-pedoman-box">' +
-          '<div class="mushaf-pedoman-head"><strong style="font-size:13.5px">Pedoman Mushaf Al-Qur\'an (Rasm Utsmani)</strong><label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mushaf-show-id" ' + (state.mushafShowId ? 'checked' : '') + ' /> Terjemah</label></div>' +
-          '<div id="mushaf-pedoman-body" class="text-muted" style="font-size:12px">Memuat ayat pedoman...</div>' +
-        '</div>' +
       '</div>'
     ) : (
       '<div class="dash-col">' +
         '<div class="predicate-live-box"><span class="badge badge-gold">Predikat Otomatis</span><div class="predicate-score-big" id="live-score">96</div><strong id="live-pred">Mumtaz</strong><p id="live-ket" style="margin:4px 0 0;font-size:12px;color:#cbd5e1">Hafalan sempurna</p></div>' +
-        '<div class="mushaf-pedoman-box" id="mushaf-pedoman-box">' +
-          '<div class="mushaf-pedoman-head"><strong style="font-size:13.5px">Pedoman Mushaf Al-Qur\'an (Rasm Utsmani)</strong><label style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-muted)"><input type="checkbox" id="mushaf-show-id" ' + (state.mushafShowId ? 'checked' : '') + ' /> Terjemah</label></div>' +
-          '<div id="mushaf-pedoman-body" class="text-muted" style="font-size:12px">Memuat ayat pedoman...</div>' +
-        '</div>' +
         '<div class="card"><div class="card-head"><h2>Timer Setoran</h2></div><div class="timer-display" id="exam-timer">00:00</div>' +
           '<div style="display:flex;gap:8px;margin-bottom:14px"><button type="button" class="btn btn-primary btn-sm" id="t-start">Mulai</button><button type="button" class="btn btn-outline btn-sm" id="t-pause">Jeda</button><button type="button" class="btn btn-ghost btn-sm" id="t-reset">Reset</button></div>' +
           '<div style="display:flex;gap:6px"><button type="button" class="btn btn-outline btn-sm" id="btn-rand-ayat">Cuplikan Acak</button></div>' +
@@ -2148,7 +2223,7 @@
         '<button type="button" class="filter-pill ' + (state.setoranTab === 'ujian' ? 'active' : '') + '" data-stab="ujian">Mode Ujian (Form Ujian &amp; Countdown)</button>' +
         '<button type="button" class="filter-pill ' + (state.setoranTab === 'peer' ? 'active' : '') + '" data-stab="peer">Peer-to-Peer</button>' +
       '</div>' +
-      (isUjian ? ujianLauncherHtml : ('<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>'));
+      (isUjian ? ujianLauncherHtml : ('<div class="exam-3col">' + leftFormHtml + mushafCenterHtml + rightPanelHtml + '</div>'));
 
     $$('[data-stab]').forEach(function (b) { b.addEventListener('click', function () { state.setoranTab = b.getAttribute('data-stab'); renderSetoranPage(); }); });
     if ($('#btn-back-harian')) $('#btn-back-harian').addEventListener('click', function () { state.setoranTab = 'harian'; renderSetoranPage(); });
@@ -2168,7 +2243,7 @@
           '</div>' +
         '</div>' +
         '<div id="ujian-popup-saved-banner" class="hidden" style="margin-bottom:12px;padding:12px 14px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);font-size:13px;font-weight:600"></div>' +
-        '<div class="split-60-40">' + leftFormHtml + rightPanelHtml + '</div>',
+        '<div class="exam-3col">' + leftFormHtml + mushafCenterHtml + rightPanelHtml + '</div>',
         'exam-xl'
       );
       state.examModalTimerActive = true;
@@ -2227,6 +2302,28 @@
       $('#mushaf-show-id').addEventListener('change', function (e) {
         state.mushafShowId = e.target.checked;
         renderMushafPedoman();
+      });
+    }
+    if ($('#mushaf-font-dec')) {
+      $('#mushaf-font-dec').addEventListener('click', function () {
+        state.mushafFontSize = Math.max(16, (state.mushafFontSize || 22) - 2);
+        var box = $('#mushaf-pedoman-box');
+        if (box) box.style.setProperty('--mushaf-font-size', state.mushafFontSize + 'px');
+      });
+    }
+    if ($('#mushaf-font-inc')) {
+      $('#mushaf-font-inc').addEventListener('click', function () {
+        state.mushafFontSize = Math.min(34, (state.mushafFontSize || 22) + 2);
+        var box = $('#mushaf-pedoman-box');
+        if (box) box.style.setProperty('--mushaf-font-size', state.mushafFontSize + 'px');
+      });
+    }
+    if ($('#mushaf-toggle-vis')) {
+      $('#mushaf-toggle-vis').addEventListener('click', function () {
+        var b = $('#mushaf-pedoman-body');
+        if (!b) return;
+        var hid = b.classList.toggle('hidden');
+        $('#mushaf-toggle-vis').textContent = hid ? 'Buka' : 'Lipat';
       });
     }
 
@@ -3904,6 +4001,14 @@
 
     var bodyHtml = '';
     if (state.settingsTab === 'identitas') {
+      var lpProgList = DEFAULT_LP_PROGRAMS.slice();
+      if (cfg.LP_PROGRAMS) {
+        try { var pParsed = JSON.parse(cfg.LP_PROGRAMS); if (Array.isArray(pParsed) && pParsed.length) lpProgList = pParsed; } catch (e) {}
+      }
+      var lpKeungList = DEFAULT_LP_KEUNGGULAN.slice();
+      if (cfg.LP_KEUNGGULAN) {
+        try { var kParsed = JSON.parse(cfg.LP_KEUNGGULAN); if (Array.isArray(kParsed) && kParsed.length) lpKeungList = kParsed; } catch (e) {}
+      }
       bodyHtml =
         '<form id="form-cfg" class="card form-stack">' +
           '<div class="card-head"><h2>Identitas Lembaga, Jenjang &amp; Landing Page CMS</h2></div>' +
@@ -3935,6 +4040,22 @@
           '</div>' +
           '<div class="field-group"><label>Subjudul Hero</label><textarea class="textarea" id="cfg-hs">' + esc(cfg.HERO_SUBTITLE) + '</textarea></div>' +
           '<div class="field-group"><label>Tentang Lembaga</label><textarea class="textarea" id="cfg-tentang">' + esc(cfg.TENTANG_LEMBAGA || '') + '</textarea></div>' +
+          '<div class="card" style="background:var(--surface-alt);padding:14px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+              '<div><strong style="font-size:13.5px">Edit Bagian "Program &amp; Modul Tahfidz" (Landing Page)</strong><p class="text-muted" style="margin:2px 0 0;font-size:12px">Tampil horizontal di HP dan bebas ubah judul maupun deskripsi tiap kartu.</p></div>' +
+              '<button type="button" class="btn btn-outline btn-sm" id="btn-add-lp-prog">+ Tambah Modul</button>' +
+            '</div>' +
+            '<div class="field-group" style="margin-bottom:10px"><label>Judul Bagian Program</label><input class="input" id="cfg-lp-prog-title" value="' + esc(cfg.LP_PROGRAM_TITLE || 'Program & Modul Tahfidz') + '" /></div>' +
+            '<div id="cfg-lp-prog-list" class="form-stack"></div>' +
+          '</div>' +
+          '<div class="card" style="background:var(--surface-alt);padding:14px">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">' +
+              '<div><strong style="font-size:13.5px">Edit Bagian "Keunggulan Arsitektur IQRA" (Landing Page)</strong><p class="text-muted" style="margin:2px 0 0;font-size:12px">Tampil horizontal di HP dan bebas ubah label maupun kalimat keunggulannya.</p></div>' +
+              '<button type="button" class="btn btn-outline btn-sm" id="btn-add-lp-keung">+ Tambah Keunggulan</button>' +
+            '</div>' +
+            '<div class="field-group" style="margin-bottom:10px"><label>Judul Bagian Keunggulan</label><input class="input" id="cfg-lp-keung-title" value="' + esc(cfg.LP_KEUNGGULAN_TITLE || 'Keunggulan Arsitektur IQRA') + '" /></div>' +
+            '<div id="cfg-lp-keung-list" class="form-stack"></div>' +
+          '</div>' +
           '<div class="form-grid-3">' +
             '<div class="field-group"><label>Telepon / WA</label><input class="input" id="cfg-tel" value="' + esc(cfg.TELEPON) + '" /></div>' +
             '<div class="field-group"><label>Email</label><input class="input" id="cfg-em" value="' + esc(cfg.EMAIL) + '" /></div>' +
@@ -3944,7 +4065,7 @@
             '<input class="input" id="cfg-exam-msg" value="' + esc(cfg.PESAN_NOTIF_UJIAN || "Sedang berlangsung Ujian Tahfidz — Semangat untuk seluruh Asatidz dan Santri, semoga dimudahkan dan meraih hasil Mumtaz!") + '" />' +
           '</div>' +
           '<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" id="cfg-lb" ' + (cfg.LEADERBOARD_AKTIF === 'TRUE' ? 'checked' : '') + ' /> Aktifkan Fitur Leaderboard Santri</label>' +
-          '<button type="submit" class="btn btn-primary">Simpan Perubahan Landing Page &amp; Lembaga</button>' +
+          '<button type="submit" class="btn btn-primary btn-lg">Simpan Perubahan Landing Page &amp; Lembaga</button>' +
         '</form>';
     } else if (state.settingsTab === 'palet') {
       bodyHtml =
@@ -4156,13 +4277,118 @@
         '<button type="button" class="filter-pill ' + (state.settingsTab === 'fonnte' ? 'active' : '') + '" data-cfgtab="fonnte">4. WhatsApp Fonnte</button>' +
         '<button type="button" class="filter-pill ' + (state.settingsTab === 'keamanan' ? 'active' : '') + '" data-cfgtab="keamanan">5. Keamanan, OAuth &amp; Migrasi</button>' +
         '<button type="button" class="filter-pill ' + (state.settingsTab === 'hof' ? 'active' : '') + '" data-cfgtab="hof">6. Leaderboard Landing (Hall of Fame)</button>' +
-      '</div>' + bodyHtml;
+      '</div>' +
+      '<div id="landing-saved-banner-slot"></div>' + bodyHtml;
+
+    if (state.lastLandingSavedMsg) {
+      var prevMsg = state.lastLandingSavedMsg;
+      state.lastLandingSavedMsg = '';
+      var bSlot = $('#landing-saved-banner-slot');
+      if (bSlot) {
+        bSlot.innerHTML =
+          '<div class="landing-saved-banner" role="status">' +
+            '<div><strong>&#10003; Berhasil Diperbarui:</strong> ' + esc(prevMsg) + '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-primary btn-sm" id="btn-banner-preview-lp">Lihat Hasil di Landing Page</button>' +
+              '<button type="button" class="btn btn-ghost btn-sm" id="btn-banner-close-lp">Tutup</button>' +
+            '</div>' +
+          '</div>';
+        if ($('#btn-banner-preview-lp')) $('#btn-banner-preview-lp').addEventListener('click', function () { switchView('landing'); });
+        if ($('#btn-banner-close-lp')) $('#btn-banner-close-lp').addEventListener('click', function () { bSlot.innerHTML = ''; });
+      }
+    }
 
     $$('[data-cfgtab]').forEach(function (b) { b.addEventListener('click', function () { state.settingsTab = b.getAttribute('data-cfgtab'); renderPengaturanPage(); }); });
 
     if (state.settingsTab === 'identitas') {
       var upLogo = cfg.LOGO_LEMBAGA || '';
       var upHeroBg = cfg.HERO_BG_URL || '';
+
+      function renderProgCmsRows() {
+        var box = $('#cfg-lp-prog-list');
+        if (!box) return;
+        box.innerHTML = lpProgList.map(function (it, i) {
+          return '<div class="cms-list-row" data-prog-idx="' + i + '">' +
+            '<div class="form-grid-3">' +
+              '<div class="field-group"><label>Nomor / Kode</label><input class="input lp-p-no" value="' + esc(it.no || String(i + 1).padStart(2, '0')) + '" /></div>' +
+              '<div class="field-group"><label>Judul Modul</label><input class="input lp-p-judul" value="' + esc(it.judul || '') + '" /></div>' +
+              '<div class="field-group" style="justify-content:flex-end"><label>&nbsp;</label><button type="button" class="btn btn-outline-danger btn-sm" data-del-lp-prog="' + i + '">Hapus Modul</button></div>' +
+            '</div>' +
+            '<div class="field-group"><label>Deskripsi Singkat</label><input class="input lp-p-desc" value="' + esc(it.deskripsi || '') + '" /></div>' +
+          '</div>';
+        }).join('');
+        $$('[data-del-lp-prog]', box).forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            collectProgCmsRows();
+            var idx = Number(btn.getAttribute('data-del-lp-prog'));
+            if (lpProgList.length <= 1) { toast('Minimal harus ada 1 modul program.', 'warning'); return; }
+            lpProgList.splice(idx, 1);
+            renderProgCmsRows();
+          });
+        });
+      }
+      function collectProgCmsRows() {
+        var rows = $$('#cfg-lp-prog-list [data-prog-idx]');
+        if (!rows.length) return lpProgList;
+        lpProgList = rows.map(function (row, i) {
+          return {
+            no: (row.querySelector('.lp-p-no').value || String(i + 1).padStart(2, '0')).trim(),
+            judul: (row.querySelector('.lp-p-judul').value || '').trim(),
+            deskripsi: (row.querySelector('.lp-p-desc').value || '').trim()
+          };
+        }).filter(function (x) { return x.judul || x.deskripsi; });
+        return lpProgList;
+      }
+      function renderKeungCmsRows() {
+        var box = $('#cfg-lp-keung-list');
+        if (!box) return;
+        box.innerHTML = lpKeungList.map(function (it, i) {
+          return '<div class="cms-list-row" data-keung-idx="' + i + '">' +
+            '<div class="form-grid-3">' +
+              '<div class="field-group"><label>Label / Badge</label><input class="input lp-k-badge" value="' + esc(it.badge || '') + '" /></div>' +
+              '<div class="field-group"><label>Deskripsi Keunggulan</label><input class="input lp-k-desc" value="' + esc(it.deskripsi || '') + '" /></div>' +
+              '<div class="field-group" style="justify-content:flex-end"><label>&nbsp;</label><button type="button" class="btn btn-outline-danger btn-sm" data-del-lp-keung="' + i + '">Hapus</button></div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+        $$('[data-del-lp-keung]', box).forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            collectKeungCmsRows();
+            var idx = Number(btn.getAttribute('data-del-lp-keung'));
+            if (lpKeungList.length <= 1) { toast('Minimal harus ada 1 poin keunggulan.', 'warning'); return; }
+            lpKeungList.splice(idx, 1);
+            renderKeungCmsRows();
+          });
+        });
+      }
+      function collectKeungCmsRows() {
+        var rows = $$('#cfg-lp-keung-list [data-keung-idx]');
+        if (!rows.length) return lpKeungList;
+        lpKeungList = rows.map(function (row) {
+          return {
+            badge: (row.querySelector('.lp-k-badge').value || 'IQRA').trim(),
+            deskripsi: (row.querySelector('.lp-k-desc').value || '').trim()
+          };
+        }).filter(function (x) { return x.badge || x.deskripsi; });
+        return lpKeungList;
+      }
+      renderProgCmsRows();
+      renderKeungCmsRows();
+      if ($('#btn-add-lp-prog')) {
+        $('#btn-add-lp-prog').addEventListener('click', function () {
+          collectProgCmsRows();
+          lpProgList.push({ no: String(lpProgList.length + 1).padStart(2, '0'), judul: 'Program Baru', deskripsi: 'Deskripsi singkat modul tahfidz...' });
+          renderProgCmsRows();
+        });
+      }
+      if ($('#btn-add-lp-keung')) {
+        $('#btn-add-lp-keung').addEventListener('click', function () {
+          collectKeungCmsRows();
+          lpKeungList.push({ badge: 'UNGGUL', deskripsi: 'Keunggulan baru aplikasi lembaga...' });
+          renderKeungCmsRows();
+        });
+      }
+
       function syncHeroPreview(val, imgUrl) {
         var bVal = Math.min(100, Math.max(20, Number(val != null ? val : 50)));
         if ($('#cfg-bright-val')) $('#cfg-bright-val').textContent = bVal + '%';
@@ -4188,8 +4414,8 @@
       $('#form-cfg').addEventListener('submit', async function (e) {
         e.preventDefault();
         var subBtn = $('#form-cfg button[type="submit"]');
-        var origText = subBtn ? subBtn.textContent : '';
-        if (subBtn) { subBtn.disabled = true; subBtn.textContent = 'Menyimpan Perubahan...'; }
+        var origText = subBtn ? subBtn.innerHTML : '';
+        if (subBtn) { subBtn.disabled = true; subBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span>Menyimpan Perubahan Landing Page...'; }
         try {
           var finalLogo = upLogo;
           var finalHeroBg = upHeroBg;
@@ -4203,12 +4429,18 @@
               upHeroBg = finalHeroBg;
             }
           }
+          collectProgCmsRows();
+          collectKeungCmsRows();
           var jenjangStr = $$('input[name="cfg_jenjang"]:checked').map(function (c) { return c.value; }).join(',');
           var r = await window.IQRA_API.T('settings.save', {
             NAMA_LEMBAGA: $('#cfg-nama').value, TIPE_LEMBAGA: $('#cfg-tipe').value, JENJANG_AKTIF: jenjangStr,
             LOGO_LEMBAGA: finalLogo, HERO_BG_URL: finalHeroBg, HERO_BRIGHTNESS: $('#cfg-hero-bright').value,
             HERO_TITLE: $('#cfg-ht').value, HERO_HIGHLIGHT: $('#cfg-hh').value,
             HERO_SUBTITLE: $('#cfg-hs').value, TENTANG_LEMBAGA: $('#cfg-tentang').value,
+            LP_PROGRAM_TITLE: $('#cfg-lp-prog-title') ? $('#cfg-lp-prog-title').value : 'Program & Modul Tahfidz',
+            LP_PROGRAMS: JSON.stringify(lpProgList),
+            LP_KEUNGGULAN_TITLE: $('#cfg-lp-keung-title') ? $('#cfg-lp-keung-title').value : 'Keunggulan Arsitektur IQRA',
+            LP_KEUNGGULAN: JSON.stringify(lpKeungList),
             TELEPON: $('#cfg-tel').value, EMAIL: $('#cfg-em').value, ALAMAT: $('#cfg-al').value,
             PESAN_NOTIF_UJIAN: $('#cfg-exam-msg').value,
             LEADERBOARD_AKTIF: $('#cfg-lb').checked ? 'TRUE' : 'FALSE'
@@ -4218,13 +4450,16 @@
               applyBranding(r.sesudah[0].data);
               saveLandingCache(r.sesudah[0].data);
             }
-            toast('Perubahan Landing Page & lembaga tersimpan permanen!', 'success');
+            showLandingSavedNotice('Landing Page, foto hero, Program Tahfidz & Keunggulan berhasil diperbarui dan tersimpan permanen!');
             loadLanding(true);
+            var appContent = $('#app-content');
+            if (appContent) appContent.scrollTo({ top: 0, behavior: 'smooth' });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           } else {
             toast(r.message || 'Gagal menyimpan perubahan Landing Page.', 'error');
           }
         } finally {
-          if (subBtn) { subBtn.disabled = false; subBtn.textContent = origText; }
+          if (subBtn) { subBtn.disabled = false; subBtn.innerHTML = origText; }
         }
       });
     } else if (state.settingsTab === 'palet') {
@@ -4339,7 +4574,7 @@
             applyBranding(r.sesudah[0].data);
             saveLandingCache(r.sesudah[0].data);
           }
-          toast('Desain & palet warna global diterapkan ke seluruh aplikasi!', 'success');
+          showLandingSavedNotice('Desain & palet warna global berhasil diterapkan ke Landing Page dan seluruh aplikasi!');
         } else {
           toast(r.message || 'Gagal menyimpan palet warna.', 'error');
         }
@@ -4378,7 +4613,7 @@
             applyBranding(r.sesudah[0].data);
             saveLandingCache(r.sesudah[0].data);
           }
-          toast('Foto kegiatan ditambahkan ke Landing Page.', 'success');
+          showLandingSavedNotice('Foto kegiatan berhasil ditambahkan ke Galeri Landing Page!');
           renderPengaturanPage();
         } else {
           toast(r.message || 'Gagal mengunggah foto kegiatan.', 'error');
@@ -4467,7 +4702,7 @@
             applyBranding(r.sesudah[0].data);
             saveLandingCache(r.sesudah[0].data);
           }
-          toast(okMsg || 'Leaderboard Hall of Fame diperbarui!', 'success');
+          showLandingSavedNotice(okMsg || 'Leaderboard Hall of Fame Landing Page berhasil diperbarui!');
           renderPengaturanPage();
         } else {
           toast(r.message || 'Gagal menyimpan Hall of Fame.', 'error');
@@ -4779,11 +5014,22 @@
       if (btn) btn.addEventListener('click', handleInstallPwa);
     });
 
-    // Auto-restore sesi aktif agar refresh / buka ulang tidak me-logout pengguna
+    // Auto-restore sesi aktif + animasi splash loading mulus (khususnya saat masuk dari HP)
+    var isMobileEntry = window.innerWidth <= 768;
+    showLoadingOverlay(
+      isMobileEntry ? 'Selamat Datang di IQRA' : 'Memuat Portal IQRA',
+      isMobileEntry ? 'Menyesuaikan tampilan mobile & menyinkronkan data...' : 'Menyiapkan tampilan & menyinkronkan data...'
+    );
+    var safetyHide = setTimeout(function () { hideLoadingOverlay(0); }, 2800);
     if (window.IQRA_API.getUser() && window.location.hash !== '#landing') {
       switchView('app');
+      clearTimeout(safetyHide);
+      hideLoadingOverlay(isMobileEntry ? 450 : 240);
     } else {
-      loadLanding();
+      loadLanding().finally(function () {
+        clearTimeout(safetyHide);
+        hideLoadingOverlay(isMobileEntry ? 380 : 180);
+      });
     }
     window.IQRA_API.hangatkan('boot');
   }

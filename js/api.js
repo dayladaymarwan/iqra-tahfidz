@@ -264,10 +264,18 @@
       });
       var hofItems = [];
       try { hofItems = JSON.parse(db.config.HOF_ITEMS || '[]'); } catch (e) {}
+      var lpPrograms = null;
+      try { var pp = JSON.parse(db.config.LP_PROGRAMS || 'null'); if (Array.isArray(pp) && pp.length) lpPrograms = pp; } catch (e) {}
+      var lpKeunggulan = null;
+      try { var pk = JSON.parse(db.config.LP_KEUNGGULAN || 'null'); if (Array.isArray(pk) && pk.length) lpKeunggulan = pk; } catch (e) {}
       return localOk({
         nama_lembaga: db.config.NAMA_LEMBAGA, tipe_lembaga: db.config.TIPE_LEMBAGA, jenjang_aktif: db.config.JENJANG_AKTIF,
         logo_lembaga: db.config.LOGO_LEMBAGA, hero_bg_url: db.config.HERO_BG_URL, hero_brightness: Number(db.config.HERO_BRIGHTNESS || 50), hero_title: db.config.HERO_TITLE,
         hero_highlight: db.config.HERO_HIGHLIGHT, hero_subtitle: db.config.HERO_SUBTITLE, tentang_lembaga: db.config.TENTANG_LEMBAGA,
+        lp_program_title: db.config.LP_PROGRAM_TITLE || 'Program & Modul Tahfidz',
+        lp_programs: lpPrograms,
+        lp_keunggulan_title: db.config.LP_KEUNGGULAN_TITLE || 'Keunggulan Arsitektur IQRA',
+        lp_keunggulan: lpKeunggulan,
         telepon: db.config.TELEPON, email: db.config.EMAIL, alamat: db.config.ALAMAT,
         leaderboard_aktif: db.config.LEADERBOARD_AKTIF === 'TRUE',
         lb_config: {
@@ -546,14 +554,6 @@
       });
       saveLocalDB(db);
       return localOk({ count: added.length, items: added });
-    }
-
-    if (action === 'users.seedDemo') {
-      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin.');
-      var demoAccounts = db.users.filter(function (u) { return u.role !== 'SUPER_ADMIN'; }).slice(0, 6).map(function (u) {
-        return { nama: u.nama, role: u.role, kode_unik: u.kode_unik, email: u.email, status: 'Aktif (Simulasi)' };
-      });
-      return localOk({ seeded: true, accounts: demoAccounts });
     }
 
     if (action === 'santri.dir') {
