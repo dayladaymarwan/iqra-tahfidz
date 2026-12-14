@@ -1466,10 +1466,12 @@
       tabBody =
         '<div class="card">' +
           '<div class="card-head"><h2>Daftar Pengajar (Ustadz / Ustadzah)</h2><button type="button" class="btn btn-primary btn-sm" id="btn-add-pgj">+ Tambah Pengajar &amp; Kelas Ajar</button></div>' +
-          '<div class="table-wrap"><table><thead><tr><th>Pengajar</th><th>Kode Login</th><th>Email</th><th>Jenjang</th><th>Kelas Diampu (1 Semester)</th><th>Aksi</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table><thead><tr><th>Pengajar</th><th>Kode Login</th><th>Email</th><th>Jenjang</th><th>Kelas Diampu (1 Semester)</th><th>Tampil di Landing</th><th>Aksi</th></tr></thead><tbody>' +
             pengajarList.map(function (p) {
               var kNames = String(p.kelas_ids || '').split(',').filter(Boolean).map(function (id) { return classNameMap[id] || id; }).join(', ');
+              var showLp = String(p.tampil_landing || 'TRUE').toUpperCase() !== 'FALSE';
               return '<tr><td><strong>' + esc(p.nama) + '</strong><br/><small class="text-muted">' + esc(p.jabatan) + '</small></td><td><code>' + esc(p.kode_unik) + '</code></td><td>' + esc(p.email) + '</td><td>' + esc(p.jenjang || '-') + '</td><td>' + esc(kNames || 'Belum ditugaskan') + '</td>' +
+                '<td><button type="button" class="btn btn-sm ' + (showLp ? 'btn-primary' : 'btn-outline') + '" data-toggle-landing-pgj="' + esc(p.id) + '" title="Klik untuk ubah tampil/sembunyi di Landing Page">' + (showLp ? 'Tampil' : 'Sembunyi') + '</button></td>' +
                 '<td><button type="button" class="btn btn-outline btn-sm" data-edit-pgj="' + esc(p.id) + '">Edit</button> <button type="button" class="btn btn-outline-danger btn-sm" data-del-usr="' + esc(p.id) + '">Hapus</button></td></tr>';
             }).join('') +
           '</tbody></table></div>' +
@@ -1602,6 +1604,9 @@
             '<div class="field-group"><label>Sanad / Kualifikasi</label><input class="input" id="pg-sanad" value="' + esc(editObj ? editObj.catatan_profil : 'Hafizh 30 Juz') + '" /></div>' +
           '</div>' +
           '<div class="field-group"><label>Foto Profil (Tampil di Landing Page Asatidz)</label><input type="file" id="pg-foto" accept="image/*" class="input" /></div>' +
+          '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt)">' +
+            '<input type="checkbox" id="pg-tampil-landing" ' + (!editObj || String(editObj.tampil_landing || 'TRUE').toUpperCase() !== 'FALSE' ? 'checked' : '') + ' /> Tampilkan di Landing Page (Pimpinan &amp; Jajaran Asatidz)' +
+          '</label>' +
           '<div class="field-group"><label>Pilih Kelas yang Diampu (1 Semester)</label>' +
             '<div style="display:flex;flex-wrap:wrap;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px">' +
               classes.map(function (c) {
@@ -1633,7 +1638,8 @@
           nama: $('#pg-nama').value, jabatan: $('#pg-jab').value, email: $('#pg-email').value,
           kode_unik: editObj ? undefined : kodeInput,
           password: $('#pg-pass').value, jenjang: $('#pg-jenjang').value,
-          catatan_profil: $('#pg-sanad').value, kelas_ids: selKelas, foto_url: finalFoto
+          catatan_profil: $('#pg-sanad').value, kelas_ids: selKelas, foto_url: finalFoto,
+          tampil_landing: $('#pg-tampil-landing') && $('#pg-tampil-landing').checked ? 'TRUE' : 'FALSE'
         }, { sesudah: [['users.list', {}], ['landing.public', {}]] });
         if (r.success) {
           var finalKode = (r.data && r.data.kode_unik) || (editObj && editObj.kode_unik) || kodeInput;
@@ -1646,6 +1652,25 @@
     }
 
     if ($('#btn-add-pgj')) $('#btn-add-pgj').addEventListener('click', function () { openPengajarModal(null); });
+    $$('[data-toggle-landing-pgj]').forEach(function (b) {
+      b.addEventListener('click', async function () {
+        var obj = users.find(function (u) { return u.id === b.getAttribute('data-toggle-landing-pgj'); });
+        if (!obj) return;
+        var nextVal = String(obj.tampil_landing || 'TRUE').toUpperCase() === 'FALSE' ? 'TRUE' : 'FALSE';
+        var r = await window.IQRA_API.T('users.save', {
+          id: obj.id, role: obj.role, nama: obj.nama, email: obj.email,
+          kelas_ids: obj.kelas_ids, jenjang: obj.jenjang, no_wa_ortu: obj.no_wa_ortu,
+          jabatan: obj.jabatan, catatan_profil: obj.catatan_profil, aktif: obj.aktif || 'TRUE',
+          tampil_landing: nextVal
+        }, { sesudah: [['users.list', {}], ['landing.public', {}]] });
+        if (r.success) {
+          toast(nextVal === 'TRUE' ? (obj.nama + ' ditampilkan di Landing Page.') : (obj.nama + ' disembunyikan dari Landing Page.'), 'success');
+          renderManajemenPage();
+        } else {
+          toast(r.message || 'Gagal mengubah tampilan Landing Page.', 'error');
+        }
+      });
+    });
     $$('[data-edit-pgj]').forEach(function (b) {
       b.addEventListener('click', function () {
         var obj = users.find(function (u) { return u.id === b.getAttribute('data-edit-pgj'); });

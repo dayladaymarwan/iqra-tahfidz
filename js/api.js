@@ -257,7 +257,9 @@
 
     if (action === 'landing.public') {
       var santri = db.users.filter(function (u) { return u.role === 'SANTRI_ORANG_TUA'; });
-      var asatidz = db.users.filter(function (u) { return u.role === 'PENGAJAR' && u.aktif !== 'FALSE'; }).map(function (p) {
+      var asatidz = db.users.filter(function (u) {
+        return u.role === 'PENGAJAR' && u.aktif !== 'FALSE' && String(u.tampil_landing || 'TRUE').toUpperCase() !== 'FALSE';
+      }).map(function (p) {
         return { id: p.id, nama: p.nama, jabatan: p.jabatan || 'Pengajar', sanad: p.catatan_profil || 'Pembimbing Halaqah', jenjang: p.jenjang || '', foto_url: p.foto_url || '' };
       });
       var hofItems = [];
@@ -516,7 +518,8 @@
         email: data.email || '', kode_unik: kode, local_password: data.password || '', kelas_ids: data.kelas_ids || '',
         jenjang: data.jenjang || '', no_wa_ortu: data.no_wa_ortu || '',
         jabatan: data.jabatan || '', catatan_profil: data.catatan_profil || '',
-        foto_url: data.foto_url || '', aktif: 'TRUE'
+        foto_url: data.foto_url || '', aktif: 'TRUE',
+        tampil_landing: String(data.tampil_landing || 'TRUE').toUpperCase() === 'FALSE' ? 'FALSE' : 'TRUE'
       };
       db.users.push(nu);
       saveLocalDB(db);
