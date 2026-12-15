@@ -22,7 +22,7 @@
   --radius-lg: 16px;
   --font-display: 'Playfair Display', Georgia, serif;
   --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-arabic: 'Amiri', serif;
+  --font-arabic: 'Scheherazade New', 'Amiri', serif;
 
   --st-green-bg: #dcfce7;
   --st-green-fg: #166534;
@@ -362,14 +362,66 @@ html[data-theme="dark"] .lp-hero-scrim {
   cursor: pointer;
 }
 .mushaf-size-btn:hover { border-color: var(--accent); color: var(--accent); }
-.mushaf-bismillah {
+.mushaf-size-btn.active {
+  background: var(--primary);
+  border-color: var(--accent);
+  color: #fde68a;
+}
+.mushaf-surah-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(6, 95, 70, 0.12), rgba(200, 162, 83, 0.16), rgba(6, 95, 70, 0.12));
+  border: 1px solid rgba(200, 162, 83, 0.55);
+  margin-bottom: 10px;
+}
+.mushaf-surah-banner-ar {
   font-family: var(--font-arabic);
   font-size: 22px;
+  color: var(--text);
+  line-height: 1.4;
+}
+.mushaf-bismillah {
+  font-family: var(--font-arabic);
+  font-size: 25px;
+  line-height: 1.9;
   text-align: center;
   color: var(--accent);
   padding: 6px 0 10px;
-  border-bottom: 1px dashed var(--border);
-  margin-bottom: 10px;
+  border-bottom: 1px dashed rgba(200, 162, 83, 0.4);
+  margin-bottom: 12px;
+}
+.mushaf-page-flow {
+  max-height: 520px;
+  overflow-y: auto;
+  padding: 18px 16px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(250, 244, 230, 0.72), rgba(243, 240, 232, 0.9));
+  border: 1.5px solid rgba(200, 162, 83, 0.45);
+  font-family: var(--font-arabic);
+  font-size: var(--mushaf-font-size, 24px);
+  line-height: 2.35;
+  text-align: justify;
+  direction: rtl;
+  color: #111827;
+  word-spacing: 2px;
+}
+html[data-theme="dark"] .mushaf-page-flow {
+  background: linear-gradient(180deg, rgba(16, 32, 30, 0.96), rgba(11, 23, 22, 0.98));
+  color: #f8fafc;
+}
+.mushaf-ayah-rosette {
+  display: inline-block;
+  font-family: var(--font-arabic);
+  font-size: 0.88em;
+  font-weight: 700;
+  color: var(--accent);
+  margin: 0 4px;
+  padding: 0 2px;
+  white-space: nowrap;
 }
 .mushaf-ayah-list {
   max-height: 460px;
@@ -390,16 +442,16 @@ html[data-theme="dark"] .lp-hero-scrim {
 }
 .mushaf-ayah-ar {
   font-family: var(--font-arabic);
-  font-size: var(--mushaf-font-size, 22px);
-  line-height: 2;
+  font-size: var(--mushaf-font-size, 24px);
+  line-height: 2.15;
   text-align: right;
   color: var(--text);
   margin: 0;
 }
 .mushaf-ayah-num {
   display: inline-block;
-  font-size: 13px;
-  font-family: var(--font-body);
+  font-size: 0.85em;
+  font-family: var(--font-arabic);
   font-weight: 700;
   color: var(--accent);
   margin-right: 6px;
@@ -2385,7 +2437,8 @@ html[data-theme="dark"] .wa-bubble { background: #064e3b; color: #ecfdf5; border
   .lp-nav-actions .icon-btn { width: 36px; height: 36px; }
   .lp-nav-actions .show-mobile-only.btn-sm { min-height: 36px; padding: 0 11px; font-size: 12px; }
 
-  .lp-hero { padding: 28px 0 36px; min-height: 460px; }
+  .lp-hero { padding: 28px 0 34px; }
+  .lp-hero.has-hero-bg { padding: 50vw 0 30px; }
   .lp-hero-grid { gap: 18px; }
   .display-title { font-size: clamp(25px, 6.8vw, 32px); line-height: 1.18; margin-bottom: 10px; }
   .hero-sub { font-size: 13.5px; margin-bottom: 14px; line-height: 1.5; }
@@ -2393,12 +2446,16 @@ html[data-theme="dark"] .wa-bubble { background: #064e3b; color: #ecfdf5; border
   .hero-ctas { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
   .hero-ctas > :first-child { grid-column: 1 / -1; }
   .hero-ctas .btn { width: 100%; min-height: 42px; padding: 0 10px; font-size: 13px; text-align: center; }
-  .lp-hero-bg-layer { background-size: cover; background-position: center 20%; }
-  .lp-hero-scrim {
-    background: linear-gradient(180deg, rgba(4, 47, 46, 0.80) 0%, rgba(4, 47, 46, 0.56) 48%, rgba(4, 47, 46, 0.84) 100%);
+  .lp-hero.has-hero-bg .lp-hero-bg-layer {
+    background-size: 100% auto;
+    background-position: top center;
+    background-repeat: no-repeat;
   }
-  html[data-theme="dark"] .lp-hero-scrim {
-    background: linear-gradient(180deg, rgba(7, 23, 22, 0.82) 0%, rgba(7, 23, 22, 0.58) 48%, rgba(7, 23, 22, 0.86) 100%);
+  .lp-hero.has-hero-bg .lp-hero-scrim {
+    background: linear-gradient(180deg, rgba(4, 47, 46, 0.08) 0%, rgba(4, 47, 46, 0.18) 28vw, rgba(4, 47, 46, 0.88) 48vw, var(--primary) 64vw);
+  }
+  html[data-theme="dark"] .lp-hero.has-hero-bg .lp-hero-scrim {
+    background: linear-gradient(180deg, rgba(7, 23, 22, 0.08) 0%, rgba(7, 23, 22, 0.22) 28vw, rgba(7, 23, 22, 0.9) 48vw, #071716 64vw);
   }
   .rapor-manual-grid { grid-template-columns: 1fr; }
   .arabic-verse { font-size: 24px; line-height: 1.7; }

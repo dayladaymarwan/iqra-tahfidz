@@ -311,12 +311,39 @@
     if (action === 'auth.forgotRequest') {
       var reqNama = String(data.nama || '').trim();
       var reqIdf = String(data.identifier || '').trim();
-      if (!reqNama || !reqIdf) return localErr('VALIDATION', 'Nama lengkap dan Email / Kode Unik wajib diisi.');
+      var roleDiminta = String(data.role_diminta || '').trim();
+      if (!reqNama || !reqIdf) return localErr('VALIDATION', 'Nama lengkap dan Email / Kode Unik terdaftar wajib diisi.');
+      var idfLow = reqIdf.toLowerCase();
+      var matchedU = db.users.find(function (u) {
+        if (String(u.aktif || 'TRUE').toUpperCase() === 'FALSE') return false;
+        return (u.email && String(u.email).toLowerCase().trim() === idfLow) ||
+               (u.kode_unik && String(u.kode_unik).toLowerCase().trim() === idfLow);
+      });
+      if (!matchedU) {
+        return localErr('NOT_FOUND', 'Akun dengan Email / Kode Unik "' + reqIdf + '" tidak terdaftar di lembaga. Hanya akun resmi yang sudah didaftarkan Super Admin yang dapat mengajukan reset sandi.');
+      }
+      if (roleDiminta && String(matchedU.role) !== roleDiminta) {
+        return localErr('ROLE_MISMATCH', 'Peran yang dipilih tidak sesuai dengan data akun terdaftar.');
+      }
+      var inToks = reqNama.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 2; });
+      var dbNmLow = String(matchedU.nama || '').toLowerCase();
+      if (!inToks.some(function (t) { return dbNmLow.indexOf(t) !== -1; })) {
+        return localErr('VALIDATION', 'Nama lengkap tidak cocok dengan data akun terdaftar.');
+      }
       if (!db.resetRequests) db.resetRequests = [];
+      var dupPending = db.resetRequests.find(function (rq) {
+        return String(rq.status || '').toUpperCase() === 'MENUNGGU' &&
+          (String(rq.identifier || '').toLowerCase() === idfLow ||
+           (matchedU.email && String(rq.identifier || '').toLowerCase() === String(matchedU.email).toLowerCase()) ||
+           (matchedU.kode_unik && String(rq.identifier || '').toLowerCase() === String(matchedU.kode_unik).toLowerCase()));
+      });
+      if (dupPending) {
+        return localErr('DUPLICATE', 'Permintaan reset sandi untuk akun ini sudah terkirim dan masih menunggu diproses oleh Super Admin.');
+      }
       var rr = {
         id: 'RST-' + Date.now(), waktu: new Date().toISOString().slice(0, 16).replace('T', ' '),
-        nama: reqNama, identifier: reqIdf, role_diminta: data.role_diminta || 'SANTRI_ORANG_TUA',
-        no_hp: data.no_hp || '', catatan: data.catatan || '', status: 'Menunggu', ditangani_oleh: '', waktu_selesai: ''
+        nama: matchedU.nama, identifier: matchedU.email || matchedU.kode_unik || reqIdf, role_diminta: matchedU.role,
+        no_hp: data.no_hp || matchedU.no_wa_ortu || '', catatan: data.catatan || '', status: 'Menunggu', ditangani_oleh: '', waktu_selesai: ''
       };
       db.resetRequests.push(rr);
       saveLocalDB(db);
@@ -387,6 +414,12 @@
       saveLocalDB(db);
       return localOk({ resolved: true, temp_password: tmpPass, user_found: !!tgtU, identifier: reqItem.identifier });
     }
+    if (action === 'auth.resetDelete') {
+      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin.');
+      db.resetRequests = (db.resetRequests || []).filter(function (r) { return r.id !== data.id; });
+      saveLocalDB(db);
+      return localOk({ deleted: true });
+    }
     if (action === 'auth.changePassword') {
       var npw = String(data.new_password || '').trim();
       var opw = String(data.old_password || '').trim();
@@ -445,6 +478,12 @@
         var scope = String(k.kelas_id || 'ALL').trim() || 'ALL';
         return k.kategori === 'ujian' && scope === 'ALL' && k.tanggal === todayIso;
       }) || null;
+      var uMapLocal = {};
+      db.users.forEach(function (u) { uMapLocal[u.id] = u; });
+      var myMrjLocal = db.murajaah.filter(function (m) { return ids.indexOf(m.santri_id) !== -1; }).map(function (m) {
+        var su = uMapLocal[m.santri_id];
+        return Object.assign({}, m, { santri_nama: su ? su.nama : 'Santri', kelas_id: su ? (su.kelas_ids || '') : '' });
+      });
       return localOk({
         metrics: { total_santri: visSantri.length, setoran_hari_ini: mySet.length, antrean_verifikasi: myQ.length, rata_skor: avg, rata_predikat: avg ? window.hitungPredikat(avg).predikat : '-' },
         ujian_aktif: ujAktif,
@@ -452,7 +491,7 @@
         pesan_notif_ujian: db.config.PESAN_NOTIF_UJIAN || "Sedang berlangsung Ujian Tahfidz — Semangat untuk seluruh Asatidz dan Santri, semoga dimudahkan dan meraih hasil Mumtaz!",
         kalender_akademik: visCal,
         kelas_list: visClassesDash.map(function (c) { return { id: c.id, nama_kelas: c.nama_kelas, jenjang: c.jenjang }; }),
-        kalender_murajaah: db.murajaah.filter(function (m) { return ids.indexOf(m.santri_id) !== -1; }),
+        kalender_murajaah: myMrjLocal.slice(-100),
         aktivitas_terbaru: mySet.slice().reverse().slice(0, 6),
         pembinaan_terbaru: myP.slice().reverse().slice(0, 5),
         leaderboard_aktif: db.config.LEADERBOARD_AKTIF === 'TRUE',
@@ -500,6 +539,18 @@
       return localOk({ deleted: true });
     }
 
+    if (action === 'kelas.switchSemester') {
+      if (user.role !== 'SUPER_ADMIN') return localErr('FORBIDDEN', 'Hanya Super Admin.');
+      var semTipe = String(data.semester || '').trim();
+      var ta = String(data.tahun_ajaran || '').trim();
+      if (semTipe !== 'Ganjil' && semTipe !== 'Genap') return localErr('VALIDATION', 'Semester hanya boleh Ganjil atau Genap.');
+      if (!/^\d{4}\/\d{4}$/.test(ta)) return localErr('VALIDATION', 'Format Tahun Ajaran harus YYYY/YYYY.');
+      var lbl = semTipe + ' ' + ta;
+      db.classes.forEach(function (c) { c.semester = lbl; });
+      saveLocalDB(db);
+      return localOk({ updatedCount: db.classes.length, semester: lbl });
+    }
+
     if (action === 'users.list') {
       if (user.role === 'SANTRI_ORANG_TUA') return localErr('FORBIDDEN', 'Akses ditolak.');
       var uList = db.users.filter(function (u) { return !data.role || u.role === data.role; });
@@ -514,12 +565,23 @@
         saveLocalDB(db);
         return localOk(uEx);
       }
-      var pref = data.role === 'PENGAJAR' ? 'PGJ' : (data.role === 'SUPER_ADMIN' ? 'ADM' : 'SNT');
+      var pref = data.role === 'PENGAJAR' ? 'UST' : (data.role === 'SUPER_ADMIN' ? 'ADM' : 'SNT');
       var usedKodes = {};
       db.users.forEach(function (u) { if (u.kode_unik) usedKodes[String(u.kode_unik).toUpperCase()] = 1; });
+      function buildLocalBase(nm, tgl) {
+        var clean = String(nm || '').toLowerCase().replace(/\b(ustadzah|ustadz|ust|kyai|kh|hj|h|dr|drs|ir|ananda|sdr|bpk|ibu|lc|spdi|mpd|spd)\b\.?/gi, ' ').replace(/[^a-z\s]/g, ' ').trim();
+        var w = clean ? clean.split(/\s+/).filter(Boolean) : [];
+        var init = w.length >= 2 ? w.slice(0, 4).map(function (x) { return x[0].toUpperCase(); }).join('') : (w.length === 1 ? w[0].slice(0, 3).toUpperCase().padEnd(2, 'X') : 'USR');
+        var dt = String(tgl || '').trim();
+        var num = /^\d{4}-\d{2}-\d{2}$/.test(dt) ? (w.length <= 1 ? dt.slice(8, 10) + dt.slice(5, 7) : dt.slice(2, 4)) : String(new Date().getFullYear()).slice(2, 4);
+        return 'IQR-' + pref + '-' + init + num;
+      }
       var kode = String(data.kode_unik || '').trim().toUpperCase();
-      while (!kode || usedKodes[kode]) {
-        kode = 'IQR-' + pref + '-' + Math.floor(1000 + Math.random() * 9000);
+      if (!kode || usedKodes[kode]) {
+        var baseKode = buildLocalBase(data.nama, data.tanggal_lahir);
+        kode = baseKode;
+        var sq = 2;
+        while (usedKodes[kode]) { kode = baseKode + (sq++); }
       }
       var nu = {
         id: 'USR-' + Date.now(), nama: data.nama, role: data.role || 'SANTRI_ORANG_TUA',
@@ -546,8 +608,8 @@
       var added = [];
       (data.rows || []).forEach(function (r) {
         if (!r.nama) return;
-        var pref = r.role === 'PENGAJAR' ? 'PGJ' : 'SNT';
-        var kode = r.kode_unik || ('IQR-' + pref + '-' + Math.floor(1000 + Math.random() * 9000));
+        var pref = r.role === 'PENGAJAR' ? 'UST' : 'SNT';
+        var kode = r.kode_unik || ('IQR-' + pref + '-' + (String(r.nama || 'USR').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || 'USR') + Math.floor(10 + Math.random() * 89));
         var nu = { id: 'USR-' + Date.now() + '-' + added.length, nama: r.nama, role: r.role || 'SANTRI_ORANG_TUA', email: r.email || '', kode_unik: kode, kelas_ids: r.kelas_ids || (db.classes[0] ? db.classes[0].id : ''), jenjang: r.jenjang || '', no_wa_ortu: r.no_wa_ortu || '', jabatan: r.jabatan || '', catatan_profil: r.catatan_profil || '', foto_url: '', aktif: 'TRUE' };
         db.users.push(nu);
         added.push(nu);
@@ -880,6 +942,15 @@
       db.kalender = db.kalender.filter(function (k) { return k.id !== data.id; });
       saveLocalDB(db);
       return localOk({ deleted: true });
+    }
+
+    if (action === 'murajaah.markDone') {
+      var mRow = db.murajaah.find(function (m) { return m.id === data.id; });
+      if (!mRow) return localErr('NOT_FOUND', 'Jadwal muraja\'ah tidak ditemukan.');
+      if (user.role === 'SANTRI_ORANG_TUA' && mRow.santri_id !== user.id) return localErr('FORBIDDEN', 'Akses ditolak.');
+      mRow.status = data.status || (mRow.status === 'Selesai' ? 'Terjadwal' : 'Selesai');
+      saveLocalDB(db);
+      return localOk({ id: mRow.id, status: mRow.status });
     }
 
     if (action === 'galeri.save') {

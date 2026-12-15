@@ -230,10 +230,30 @@ window.OFFLINE_MUSHAF_FALLBACK = {
   ]
 };
 
+window.toArabicDigits = function (num) {
+  var digits = '٠١٢٣٤٥٦٧٨٩';
+  return String(num == null ? '' : num).replace(/\d/g, function (d) { return digits[Number(d)]; });
+};
+
+window.stripLeadingBismillah = function (arText, surahNo, ayahNo) {
+  var txt = String(arText || '').replace(/^\uFEFF/, '').trim();
+  if (Number(surahNo) === 1 || Number(surahNo) === 9 || Number(ayahNo) !== 1 || !txt) return txt;
+  var words = txt.split(/\s+/);
+  if (words.length < 4) return txt;
+  var norm = function (w) {
+    return w.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, '').replace(/[أإآٱ]/g, 'ا');
+  };
+  if (norm(words[0]) === 'بسم' && norm(words[1]) === 'الله' && norm(words[2]) === 'الرحمن' && norm(words[3]) === 'الرحيم') {
+    var rest = words.slice(4).join(' ').trim();
+    return rest || txt;
+  }
+  return txt;
+};
+
 window.fetchSurahMushaf = async function (surahNo) {
   var no = Number(surahNo);
   if (!no || no < 1 || no > 114) return null;
-  var cacheKey = 'iqra_mushaf_s_' + no + '_v1';
+  var cacheKey = 'iqra_mushaf_s_' + no + '_v2';
   try {
     var cached = localStorage.getItem(cacheKey);
     if (cached) return JSON.parse(cached);
@@ -250,7 +270,7 @@ window.fetchSurahMushaf = async function (surahNo) {
             no: a.numberInSurah,
             juz: a.juz,
             page: a.page,
-            ar: a.text,
+            ar: window.stripLeadingBismillah(a.text, no, a.numberInSurah),
             id: idAyahs[i] ? idAyahs[i].text : ''
           };
         });
